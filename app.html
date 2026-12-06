@@ -4408,7 +4408,10 @@
         // ชั่วโมงที่ใช้ไปจากใบลาที่อนุมัติแล้ว — source of truth (ตัวนับใน Firestore เป็นแค่สำเนา)
         // ยังโหลดใบลาไม่ได้ → null แล้ว quotaFor จะใช้ตัวนับแทน
         // สิทธิ์ลาเป็นรายปีปฏิทิน — ไม่ระบุปี = ปีปัจจุบัน (การ์ดและปุ่มเลือกประเภทลา)
-        const thisYear = () => Number(todayTH().slice(0, 4));
+        // ต้องเป็น function declaration (hoist) — renderQuota() ถูกเรียกตอนโหลดหน้า
+        // ก่อนถึงบรรทัดนี้ เคยเป็น const แล้วหน้าการลาพังทั้งหน้า
+        // "Cannot access 'thisYear' before initialization"
+        function thisYear() { return Number(todayTH().slice(0, 4)); }
         function usedHoursFromRequests(year = thisYear()) {
             return myRequestsLoaded ? usedHoursByType(myRequests, mySchedule, year) : null;
         }
