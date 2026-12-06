@@ -100,6 +100,8 @@ export default {
         let selectedEmpUid = null;
         // ประวัติวันทำงานที่กำลังแก้ [{ from:'' | 'YYYY-MM-DD', workDays:[...] }]
         let wdHist = [];
+        // สิทธิ์ลาเป็นรายปีปฏิทิน — หน้านี้แสดงและบันทึกยอดใช้ไปของปีปัจจุบัน
+        const thisYear = () => Number(todayTH().slice(0, 4));
 
         const unsub = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'users'), snap => {
             allEmps = snap.docs.map(d => d.data()).filter(e => e.uid);
@@ -157,7 +159,7 @@ export default {
 
             // "ใช้ไป" คิดจากใบลาที่อนุมัติแล้วเท่านั้น (source of truth) — ตัวนับ usedHours
             // ใน Firestore เป็นแค่สำเนา เดิมเอาค่าที่มากกว่า ตัวนับที่เพี้ยนสูงเลยไม่เคยหาย
-            const usedMap = usedHoursByType(reqSnap.docs.map(d => d.data()), sched);
+            const usedMap = usedHoursByType(reqSnap.docs.map(d => d.data()), sched, thisYear());
             const bal = { ...balRaw };
             QUOTA_TYPES.forEach(tid => {
                 bal[tid] = { ...(bal[tid] || {}), usedHours: usedMap[tid] || 0 };
@@ -248,7 +250,7 @@ export default {
             <!-- Leave Quota -->
             <div class="bg-white rounded-2xl border border-slate-200 p-6">
               <h4 class="font-black text-slate-800 mb-1 flex items-center gap-2 uppercase text-sm tracking-widest">
-                <i class="fa-solid fa-sliders text-brand-500"></i> โควต้าวันลาประจำปี
+                <i class="fa-solid fa-sliders text-brand-500"></i> โควต้าวันลาประจำปี ${thisYear() + 543}
               </h4>
               <p class="text-[11px] text-slate-400 mb-5 font-medium">
                 คำนวณจาก <span class="font-black text-brand-600">${hpd.toFixed(1)} ชม./วัน</span>
@@ -438,8 +440,8 @@ export default {
                     const apprSnap = await getDocs(query(
                         collection(db, 'artifacts', APP_ID, 'public', 'data', 'leave_requests'),
                         where('uid', '==', uid), where('status', '==', 'approved')));
-                    const used = usedHoursDoc(apprSnap.docs.map(d => d.data()), newSched);
-                    const balDoc = {};
+                    const used = usedHoursDoc(apprSnap.docs.map(d => d.data()), newSched, thisYear());
+                    const balDoc = { usedYear: used.usedYear };
                     QUOTA_TYPES.forEach(t => { balDoc[t] = { ...used[t], ...(rescaled[t] || {}) }; });
                     b.set(balRef, balDoc, { merge: true });
                 }
@@ -470,7 +472,7 @@ export default {
                 // รวมแยกตามประเภท — สูตรเดียวกับทุกหน้า (leave-balance.js)
                 const schedSnap2 = await getDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'work_schedules', selectedEmpUid));
                 const empSched2 = schedSnap2.exists() ? schedSnap2.data() : { workStart:'08:00', workEnd:'17:00', breakMinutes:60 };
-                const usedDoc = usedHoursDoc(reqSnap.docs.map(d => d.data()), empSched2);
+                const usedDoc = usedHoursDoc(reqSnap.docs.map(d => d.data()), empSched2, thisYear());
                 // อ่าน balance ปัจจุบัน
                 const balRef = doc(db, 'artifacts', APP_ID, 'public', 'data', 'leave_balances', selectedEmpUid);
                 const balSnap = await getDoc(balRef);
@@ -488,8 +490,8 @@ export default {
                 // reload panel
                 const emp = allEmps.find(e => e.uid === selectedEmpUid);
                 if (emp) await selectAdminEmp(selectedEmpUid);
-                const total = Object.values(usedDoc).reduce((a,b)=>a+b.usedHours,0);
-                showToast(`✅ คำนวณจาก ${reqSnap.size} คำขอ รวม ${total.toFixed(1)} ชม.`, 'success');
+                const total = QUOTA_TYPES.reduce((a, t) => a + usedDoc[t].usedHours, 0);
+                showToast(`✅ ปี ${thisYear() + 543}: ใช้ไปรวม ${total.toFixed(1)} ชม. (จากใบที่อนุมัติทั้งหมด ${reqSnap.size} ใบ)`, 'success');
             } catch(e) {
                 showToast('❌ ' + e.message, 'error');
             } finally {
@@ -630,7 +632,7 @@ export default {
                     const balRef = doc(db, 'artifacts', APP_ID, 'public', 'data', 'leave_balances', uid);
                     const balSnap = await getDoc(balRef);
                     if (!balSnap.exists()) continue; // ไม่มี balance ก็ข้าม ให้ไปกด "คำนวณจากประวัติการลา" ทีหลัง
-                    await setDoc(balRef, usedHoursDoc(fixed, schedOf[uid]), { merge: true });
+                    await setDoc(balRef, usedHoursDoc(fixed, schedOf[uid], thisYear()), { merge: true });
                 }
 
                 showToast(`✅ แก้ ${diffs.length} ใบ · ปรับโควต้า ${affected.length} คน`, 'success');

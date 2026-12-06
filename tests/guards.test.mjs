@@ -131,6 +131,38 @@ check('หน้าลามีตัวคำนวณโควตากลา�
 check('ปุ่มเลือกประเภทลาไม่แสดงสิทธิ์จากค่า default ตรงๆ',
       /\$\{t\.maxDays\}\s*วัน\/ปี/.test(src), false);
 
+// สิทธิ์ลาเป็นรายปีปฏิทิน — ทุกจุดที่คิดยอดใช้ไปต้องส่งปีมาด้วย
+// ลืมส่งปีแล้วผลไม่ฟ้อง error แต่ตัวเลขผิดเงียบๆ (นับไม่ถูกปี) จึงตรวจจำนวนอาร์กิวเมนต์ตรงๆ
+{
+    const WANT = { usedHoursByType: 3, usedHoursDoc: 3, quotaFor: 5 };
+    // นับอาร์กิวเมนต์ระดับบนสุดของการเรียก fn( ... ) — ข้ามวงเล็บ/สตริงที่ซ้อนอยู่ข้างใน
+    const argCount = (text, open) => {
+        let depth = 0, n = 1, q = null, empty = true;
+        for (let i = open + 1; i < text.length; i++) {
+            const c = text[i];
+            if (q) { if (c === '\\') i++; else if (c === q) q = null; continue; }
+            if (c === "'" || c === '"' || c === '`') { q = c; empty = false; continue; }
+            if ('([{'.includes(c)) { depth++; empty = false; continue; }
+            if (')]}'.includes(c)) { if (depth-- === 0) return empty ? 0 : n; continue; }
+            if (c === ',' && depth === 0) n++;
+            else if (!/\s/.test(c)) empty = false;
+        }
+        return -1;
+    };
+    const bad = [];
+    for (const f of allPageSrc) {
+        for (const [fn, want] of Object.entries(WANT)) {
+            for (const m of f.src.matchAll(new RegExp(`(?<![\\w.])${fn}\\(`, 'g'))) {
+                const before = f.src.slice(Math.max(0, m.index - 20), m.index);
+                if (/(function|import\s*\{[^}]*)\s*$/.test(before)) continue;   // ประกาศ/ import ไม่ใช่การเรียก
+                const got = argCount(f.src, m.index + fn.length);
+                if (got !== want) bad.push(`${f.name}: ${fn}(…) ส่ง ${got} อาร์กิวเมนต์ ต้องเป็น ${want} (ลืมส่งปี?)`);
+            }
+        }
+    }
+    check('ทุกจุดที่คิดโควตาลาส่งปีมาด้วย', bad, []);
+}
+
 // ── 8. ไฟล์ rules ต้องมีอยู่และปิดท้ายด้วย deny-all ────────────────────────────
 const RULES = join(ROOT, 'firestore.rules');
 check('มีไฟล์ firestore.rules อยู่ใน repo', existsSync(RULES), true);

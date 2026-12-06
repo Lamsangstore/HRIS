@@ -7,7 +7,7 @@
 
 import { getLeaveTypeInfo, colorVariants } from '../lib/leave-types.js?v=20261127a';
 import { hoursToDisplay, balanceToDisplay, getDayWorkHours, requestHours } from '../lib/leave-hours.js?v=20261127a';
-import { QUOTA_TYPES, quotaFor, usedHoursByType, usedHoursDoc, leaveHoursNow } from '../lib/leave-balance.js?v=20261127a';
+import { QUOTA_TYPES, quotaFor, usedHoursByType, usedHoursDoc, leaveHoursNow, leaveYearOf, yearShare } from '../lib/leave-balance.js?v=20261127a';
 import { STATUS_MAP } from '../lib/status-map.js?v=20261127a';
 
 export default {
@@ -146,9 +146,9 @@ export default {
             const s = scheduleCache[r.uid] || null;
             return hoursToDisplay(r.status === 'pending' ? effectiveHours(r) : leaveHoursNow(r, s), s);
         }
-        // ใช้ไปของพนักงานคนหนึ่ง จากใบที่อนุมัติแล้ว (allRequests มีทุกใบของทุกคน)
-        function usedMapOf(uid, reqs = allRequests) {
-            return usedHoursByType(reqs.filter(x => x.uid === uid), scheduleCache[uid] || null);
+        // ใช้ไปในปี year ของพนักงานคนหนึ่ง จากใบที่อนุมัติแล้ว (allRequests มีทุกใบของทุกคน)
+        function usedMapOf(uid, year) {
+            return usedHoursByType(allRequests.filter(x => x.uid === uid), scheduleCache[uid] || null, year);
         }
         // เขียนตัวนับ usedHours ใน Firestore ให้ตรงกับใบลาที่อนุมัติแล้ว (เขียนทับทั้งก้อน
         // ไม่ใช่ +/- จากค่าเดิม ตัวนับที่เคยเพี้ยนจะกลับมาถูกเองในการอนุมัติ/ยกเลิกครั้งถัดไป)
@@ -156,7 +156,8 @@ export default {
         async function syncUsedHours(uid, reqs) {
             try {
                 const balRef = doc(db, 'artifacts', APP_ID, 'public', 'data', 'leave_balances', uid);
-                await setDoc(balRef, usedHoursDoc(reqs.filter(x => x.uid === uid), scheduleCache[uid] || null), { merge: true });
+                const year = Number(todayTH().slice(0, 4));   // ตัวนับเก็บยอดของปีปัจจุบัน
+                await setDoc(balRef, usedHoursDoc(reqs.filter(x => x.uid === uid), scheduleCache[uid] || null, year), { merge: true });
             } catch (e) { console.warn('sync usedHours:', e.message); }
             invalidateBalance(uid);
         }
@@ -282,8 +283,11 @@ export default {
                     if (!loadingEl) return; // modal ปิดไปแล้ว
 
                     if (isTrackable) {
-                        const { max: totalH, used: usedH, rem: remH } = quotaFor(tid, bal, usedMapOf(r.uid), sched);
-                        const reqH    = effectiveHours(r);   // ใบ pending คิดสดจากตารางล่าสุด
+                        // โควตาของปีที่ลา ไม่ใช่ปีที่กดอนุมัติ (ธ.ค. อนุมัติใบลา ม.ค. = ใช้สิทธิ์ปีหน้า)
+                        const year = leaveYearOf(r.startDate);
+                        const { max: totalH, used: usedH, rem: remH } = quotaFor(tid, bal, usedMapOf(r.uid, year), sched, year);
+                        // ใบ pending คิดสดจากตารางล่าสุด — ใบคร่อมปีนับเฉพาะส่วนที่ตกในปีนั้น
+                        const reqH    = Math.round(effectiveHours(r) * yearShare(r, sched, year) * 100) / 100;
                         const afterH  = Math.max(0, remH - reqH);
                         const pct     = totalH > 0 ? Math.min(100, Math.round(usedH/totalH*100)) : 0;
                         const willExceed = reqH > remH;
@@ -291,7 +295,7 @@ export default {
 
                         loadingEl.outerHTML = `
                             <div class="mt-2 pt-2 border-t border-slate-200 space-y-1.5">
-                              <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">โควต้า${r.typeName}</p>
+                              <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">โควต้า${r.typeName} ปี ${year + 543}</p>
                               <div class="flex justify-between text-xs">
                                 <span class="text-slate-500">ใช้ไปแล้ว</span>
                                 <span class="font-bold">${balanceToDisplay(usedH, sched)}</span>

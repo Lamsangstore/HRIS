@@ -188,6 +188,15 @@ export default {
             return balanceCache[uid];
         }
 
+        // ปีของโควตา: ตัวกรองวันที่อยู่ในปีเดียว (ปีนี้/3 เดือน/เดือนนี้ หรือเลือกเอง) → ปีนั้น
+        // ไม่งั้นใช้ปีปัจจุบัน — ย้อนดูปีก่อนได้ด้วยการกรองวันที่เป็นปีนั้น
+        function balanceYear() {
+            const from = document.getElementById('sl-from')?.value || '';
+            const to   = document.getElementById('sl-to')?.value   || '';
+            if (from && to && from.slice(0, 4) === to.slice(0, 4)) return Number(from.slice(0, 4));
+            return Number(todayTH().slice(0, 4));
+        }
+
         async function renderBalance(uid) {
             const box = document.getElementById('sl-balance');
             if (!box) return;
@@ -205,12 +214,13 @@ export default {
             const sched = schedMap[uid] || null;
             // "ใช้ไป" คิดจากใบลาที่อนุมัติแล้วทั้งหมดของคนนี้ (ไม่ขึ้นกับตัวกรองวันที่/ประเภท)
             // ไม่ใช่ตัวนับ usedHours ใน Firestore — ตัวนับเคยพลาดจนการ์ดไม่ตรงกับรายการข้างล่าง
-            const usedMap = reqsLoaded ? usedHoursByType(allReqs.filter(r => r.uid === uid), sched) : null;
+            const year = balanceYear();
+            const usedMap = reqsLoaded ? usedHoursByType(allReqs.filter(r => r.uid === uid), sched, year) : null;
 
             const cards = QUOTA_TYPES.map(tid => {
                 const t   = getLeaveTypeInfo(tid);
                 const cv  = colorVariants(t.color);
-                const { max: totalH, used: usedH, rem: remH } = quotaFor(tid, bal, usedMap, sched);
+                const { max: totalH, used: usedH, rem: remH } = quotaFor(tid, bal, usedMap, sched, year);
                 const pct    = totalH > 0 ? Math.min(100, Math.round(usedH/totalH*100)) : 0;
                 const barColor = pct >= 100 ? 'bg-red-400' : pct > 80 ? 'bg-orange-400' : 'bg-green-400';
                 return `<div class="border border-slate-200 rounded-xl p-3.5">
@@ -242,7 +252,7 @@ export default {
                         <p class="font-black text-slate-800 text-sm truncate">${emp.name}</p>
                         <p class="text-[10px] text-slate-400 font-bold uppercase">${emp.employeeCode || ''} · ${emp.branch || ''}</p>
                     </div>
-                    <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest"><i class="fa-solid fa-calendar-check mr-1 text-brand-500"></i> โควต้าวันลาคงเหลือ</span>
+                    <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest"><i class="fa-solid fa-calendar-check mr-1 text-brand-500"></i> โควต้าวันลาคงเหลือ ปี ${year + 543}</span>
                 </div>
                 <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">${cards}</div>
             </div>`;

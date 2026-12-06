@@ -6,7 +6,7 @@
 // 2) ชม./วัน เปลี่ยนจาก 7 → 8 — ลาเต็มวัน 2 ครั้งขึ้นเป็น "ใช้ 1 วัน 7 ชม."
 //    สิทธิ์ลากิจ 3 วันขึ้นเป็น "2 วัน 5 ชม." และใบเต็มวันขึ้นเป็น "7 ชม."
 import {
-    QUOTA_TYPES, leaveDays, leaveHoursNow, usedHoursByType, quotaFor, usedHoursDoc, rescaleQuotaDoc,
+    QUOTA_TYPES, leaveDays, leaveHoursNow, usedHoursByType, quotaFor, usedHoursDoc, rescaleQuotaDoc, yearShare,
 } from '../js/lib/leave-balance.js';
 import { balanceToDisplay, hoursToDisplay, requestHours, countLeaveWorkDays } from '../js/lib/leave-hours.js';
 import { makeChecker } from './extract.mjs';
@@ -28,14 +28,14 @@ const S7 = { ...S8, breakMinutes: 60 };                                         
         { type: 'sick',     status: 'cancelled',isHourly: false, startDate: '2026-12-02', endDate: '2026-12-02', totalHours: 8 },
     ];
     const bal = { personal: { totalHours: 48, usedHours: 0 }, vacation: { totalHours: 128, usedHours: 4 } };  // ตัวนับลากิจพลาด
-    const used = usedHoursByType(reqs, S);
-    const q = quotaFor('personal', bal, used, S);
+    const used = usedHoursByType(reqs, S, 2026);
+    const q = quotaFor('personal', bal, used, S, 2026);
     check('ลากิจอนุมัติแล้ว 1 วัน แม้ตัวนับใน Firestore เป็น 0 → ใช้ 1 วัน', balanceToDisplay(q.used, S), '1 วัน 0 ชม.');
     check('ลากิจ 6 วัน ใช้ 1 → เหลือ 5 วัน', balanceToDisplay(q.rem, S), '5 วัน 0 ชม.');
     check('ไม่นับใบที่ไม่อนุมัติ/รออนุมัติ/ยกเลิก', [used.vacation, used.sick], [4, undefined]);
     check('ยังโหลดใบลาไม่ได้ (usedMap = null) → ใช้ตัวนับใน Firestore ไปก่อน',
-          quotaFor('vacation', bal, null, S).used, 4);
-    check('admin ยังไม่ตั้งสิทธิ์ → ค่า default ของบริษัท × ชม./วัน', quotaFor('sick', {}, {}, S).max, 240);
+          quotaFor('vacation', bal, null, S, 2026).used, 4);
+    check('admin ยังไม่ตั้งสิทธิ์ → ค่า default ของบริษัท × ชม./วัน', quotaFor('sick', {}, {}, S, 2026).max, 240);
 }
 
 // ── 2. ชม./วัน เปลี่ยน 7 → 8 กลางปี ───────────────────────────────────────────
@@ -49,7 +49,7 @@ const S7 = { ...S8, breakMinutes: 60 };                                         
     check('…แสดงเป็น "1 วัน" ไม่ใช่ "7 ชม."', hoursToDisplay(leaveHoursNow(old, S8), S8), '1 วัน');
     check('ใบรายชั่วโมงรุ่นเก่าแสดงชั่วโมงจริง', hoursToDisplay(leaveHoursNow(hrly, S8), S8), '3 ชม.');
 
-    const used = usedHoursByType([old, late, hrly], S8);
+    const used = usedHoursByType([old, late, hrly], S8, 2026);
     check('ลาเต็มวัน 2 ครั้ง → ใช้ 2 วัน (ไม่ใช่ 1 วัน 7 ชม.)', balanceToDisplay(used.personal, S8), '2 วัน 0 ชม.');
 
     // สิทธิ์ลากิจ 3 วัน ตั้งไว้ตอน 7 ชม./วัน = 21 ชม. → เปลี่ยนตารางเป็น 8 ชม./วัน
@@ -57,7 +57,7 @@ const S7 = { ...S8, breakMinutes: 60 };                                         
     const re = rescaleQuotaDoc(bal, 7, 8);
     check('เปลี่ยน ชม./วัน → ปรับโควตาให้วันเท่าเดิม', re, { personal: { totalHours: 24 }, maternity: { totalHours: 784 } });
     const after = { personal: { ...bal.personal, ...re.personal } };
-    const q = quotaFor('personal', after, used, S8);
+    const q = quotaFor('personal', after, used, S8, 2026);
     check('สิทธิ์ 3 วัน ใช้ 2 → เหลือ 1 วัน',
           [balanceToDisplay(q.max, S8), balanceToDisplay(q.used, S8), balanceToDisplay(q.rem, S8)],
           ['3 วัน 0 ชม.', '2 วัน 0 ชม.', '1 วัน 0 ชม.']);
@@ -85,9 +85,36 @@ const S7 = { ...S8, breakMinutes: 60 };                                         
 // ── 4. ตัวนับใน Firestore เขียนทับทุกประเภท ──────────────────────────────────
 {
     const S = { workDays: [1,2,3,4,5], workStart: '08:00', workEnd: '17:00', breakMinutes: 60 };
-    const doc = usedHoursDoc([{ type: 'maternity', status: 'approved', isHourly: false, startDate: '2026-07-20', endDate: '2026-07-21', totalHours: 16 }], S);
-    check('เขียนครบทุกประเภท ประเภทที่ไม่ได้ใช้เป็น 0', Object.keys(doc), QUOTA_TYPES);
+    const doc = usedHoursDoc([{ type: 'maternity', status: 'approved', isHourly: false, startDate: '2026-07-20', endDate: '2026-07-21', totalHours: 16 }], S, 2026);
+    check('เขียนครบทุกประเภท ประเภทที่ไม่ได้ใช้เป็น 0 + กำกับปี', Object.keys(doc), ['usedYear', ...QUOTA_TYPES]);
+    check('ตัวนับกำกับปีที่นับ', doc.usedYear, 2026);
     check('ลาคลอด 2 วัน = 16 ชม.', [doc.maternity.usedHours, doc.sick.usedHours], [16, 0]);
+}
+
+// ── 5. สิทธิ์ลารายปีปฏิทิน: นับเฉพาะวันลาที่ตกในปีที่ถาม ───────────────────────
+{
+    const S = { workDays: [1,2,3,4,5], workStart: '08:00', workEnd: '17:00', breakStart: '12:00', breakMinutes: 60 };
+    const reqs = [
+        { type: 'vacation', status: 'approved', isHourly: false, startDate: '2026-11-19', endDate: '2026-11-20', totalHours: 16 },
+        { type: 'vacation', status: 'approved', isHourly: false, startDate: '2027-01-05', endDate: '2027-01-05', totalHours: 8 },
+        // พ. 30 ธ.ค. 2026 – ศ. 1 ม.ค. 2027 = 2 วันในปี 2026 + 1 วันในปี 2027
+        { type: 'personal', status: 'approved', isHourly: false, startDate: '2026-12-30', endDate: '2027-01-01', totalHours: 24 },
+    ];
+    check('ปี 2026 ไม่นับใบลาปี 2027', usedHoursByType(reqs, S, 2026).vacation, 16);
+    check('ขึ้นปี 2027 ใบลาปี 2026 ไม่ถูกนับแล้ว', usedHoursByType(reqs, S, 2027).vacation, 8);
+    check('ใบคร่อมปีแบ่งตามวันทำงานที่ตกในแต่ละปี',
+          [usedHoursByType(reqs, S, 2026).personal, usedHoursByType(reqs, S, 2027).personal], [16, 8]);
+    check('ใบรายชั่วโมงที่อยู่ปีเดียวนับเต็ม',
+          yearShare({ isHourly: true, startDate: '2026-12-31', endDate: '2026-12-31', startTime: '13:00', endTime: '17:00' }, S, 2026), 1);
+    check('ไม่มีใบลาในปีนั้นเลย → ใช้ 0', usedHoursByType(reqs, S, 2025), {});
+
+    // ตัวนับใน Firestore ใช้แทนได้เฉพาะเมื่อเป็นของปีเดียวกัน (กรณีโหลดใบลาไม่สำเร็จ)
+    const bal = { usedYear: 2026, vacation: { totalHours: 128, usedHours: 40 } };
+    check('ตัวนับปีเดียวกัน → ใช้ได้', quotaFor('vacation', bal, null, S, 2026).used, 40);
+    check('ตัวนับของปีก่อน → ไม่นับ (ขึ้นปีใหม่สิทธิ์เต็ม)', quotaFor('vacation', bal, null, S, 2027).rem, 128);
+    check('ตัวนับรุ่นเก่าไม่มี usedYear = ยอดปี 2026',
+          [quotaFor('vacation', { vacation: { totalHours: 128, usedHours: 40 } }, null, S, 2026).used,
+           quotaFor('vacation', { vacation: { totalHours: 128, usedHours: 40 } }, null, S, 2027).used], [40, 0]);
 }
 
 check.done('โควตาการลา');

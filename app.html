@@ -903,7 +903,7 @@
             getDayWorkHours, calcAutoOTHours, splitDaysHours,
             hoursToDisplay, balanceToDisplay,
         } from './js/lib/leave-hours.js?v=20261127a';
-        import { quotaFor, usedHoursByType, usedHoursDoc, leaveHoursNow } from './js/lib/leave-balance.js?v=20261127a';
+        import { quotaFor, usedHoursByType, usedHoursDoc, leaveHoursNow, leaveYearOf, yearShare } from './js/lib/leave-balance.js?v=20261127a';
         import { workDaySetOn } from './js/lib/work-days.js?v=20261127a';
         import { ALLOWANCE_FIELDS } from './js/lib/wht.js?v=20261127a';
 
@@ -2213,7 +2213,7 @@
               <!-- วันลาคงเหลือ -->
               <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-6">
                 <h3 class="text-xs font-black text-slate-500 mb-3 sm:mb-4 uppercase tracking-widest flex items-center gap-2">
-                  <i class="fa-solid fa-calendar-check text-brand-500"></i> วันลาคงเหลือ
+                  <i class="fa-solid fa-calendar-check text-brand-500"></i> วันลาคงเหลือ <span id="leave-summary-year"></span>
                 </h3>
                 <div id="leave-summary" class="space-y-3">
                   <div class="text-center py-4 text-slate-300"><i class="fa-solid fa-spinner fa-spin"></i></div>
@@ -2295,8 +2295,11 @@
                 // โควตา (totalHours) จาก leave_balances แต่ "ใช้ไป" คิดจากใบลาที่อนุมัติแล้ว
                 // สูตรเดียวกับหน้าการลาและหน้าหัวหน้า (js/lib/leave-balance.js)
                 let homeBal = {}, homeUsed = null;   // homeUsed = null จนกว่าจะโหลดใบลาได้
+                const homeYear = Number(todayTH().slice(0, 4));   // สิทธิ์ลารายปีปฏิทิน
                 function renderHomeLeaveSummary() {
                     const bal = homeBal;
+                    const yearEl = document.getElementById('leave-summary-year');
+                    if (yearEl) yearEl.textContent = `ปี ${homeYear + 543}`;
                     const leaveSummaryEl = document.getElementById('leave-summary');
                     if (!leaveSummaryEl) return;
                     const types = [
@@ -2305,7 +2308,7 @@
                         {id:'vacation',label:'ลาพักร้อน', icon:'fa-umbrella-beach',color:'green', maxDays:10},
                     ];
                     leaveSummaryEl.innerHTML = types.map(t => {
-                        const { max, used, rem } = quotaFor(t.id, bal, homeUsed, homeSched);
+                        const { max, used, rem } = quotaFor(t.id, bal, homeUsed, homeSched, homeYear);
                         const pct  = max > 0 ? Math.min(100, Math.round(used/max*100)) : 0;
                         const colorMap = {red:'bg-red-400',blue:'bg-blue-400',green:'bg-green-400'};
                         return `<div>
@@ -2332,7 +2335,7 @@
                 const unsubHomeReq = onSnapHome(
                     query(collection(db,'artifacts',APP_ID,'public','data','leave_requests'),
                           where('uid','==',user.uid), where('status','==','approved')),
-                    snap => { homeUsed = usedHoursByType(snap.docs.map(d => d.data()), homeSched); renderHomeLeaveSummary(); },
+                    snap => { homeUsed = usedHoursByType(snap.docs.map(d => d.data()), homeSched, homeYear); renderHomeLeaveSummary(); },
                     err => console.warn('home leave requests listener:', err.message)
                 );
         
@@ -4404,8 +4407,10 @@
 
         // ชั่วโมงที่ใช้ไปจากใบลาที่อนุมัติแล้ว — source of truth (ตัวนับใน Firestore เป็นแค่สำเนา)
         // ยังโหลดใบลาไม่ได้ → null แล้ว quotaFor จะใช้ตัวนับแทน
-        function usedHoursFromRequests() {
-            return myRequestsLoaded ? usedHoursByType(myRequests, mySchedule) : null;
+        // สิทธิ์ลาเป็นรายปีปฏิทิน — ไม่ระบุปี = ปีปัจจุบัน (การ์ดและปุ่มเลือกประเภทลา)
+        const thisYear = () => Number(todayTH().slice(0, 4));
+        function usedHoursFromRequests(year = thisYear()) {
+            return myRequestsLoaded ? usedHoursByType(myRequests, mySchedule, year) : null;
         }
 
         // โควตาของฉันสำหรับการลาประเภทหนึ่ง — ทุกที่ที่แสดงโควตาต้องเรียกตัวนี้
@@ -4415,8 +4420,9 @@
         // แก้สิทธิ์ให้ใครเป็นพิเศษ สองที่เลยขึ้นไม่ตรงกัน (การ์ดบอก 15 วัน modal บอก 10)
         // balOverride: ใส่ balance ที่เพิ่งอ่านสดจาก Firestore ได้ (ใช้ตอนเช็คก่อน submit)
         // (สูตรจริงอยู่ที่ quotaFor ใน js/lib/leave-balance.js — หน้าหัวหน้าใช้ตัวเดียวกัน)
-        function myQuotaFor(tid, usedFromReqs, balOverride) {
-            return quotaFor(tid, balOverride || myBalance, usedFromReqs, mySchedule);
+        // usedFromReqs ต้องเป็นยอดของปีเดียวกับ year
+        function myQuotaFor(tid, usedFromReqs, balOverride, year = thisYear()) {
+            return quotaFor(tid, balOverride || myBalance, usedFromReqs, mySchedule, year);
         }
 
         function renderQuota() {
@@ -4435,7 +4441,7 @@
                       <i class="fa-solid ${t.icon} ${cv.text}"></i>
                     </div>
                     <div>
-                      <p class="font-black text-slate-800 text-sm">${t.label}</p>
+                      <p class="font-black text-slate-800 text-sm">${t.label} <span class="text-[10px] font-bold text-slate-400 whitespace-nowrap">ปี ${thisYear() + 543}</span></p>
                       <p class="text-[10px] font-bold ${rem <= 0 ? 'text-red-500' : 'text-slate-400'}">
                         คงเหลือ ${balanceToDisplay(rem, mySchedule)}
                       </p>
@@ -4708,10 +4714,16 @@
                 // จะไม่ตรงกับที่ผู้ใช้เห็นบนการ์ด
                 const balSnap2 = await getDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'leave_balances', user.uid));
                 const bal2 = balSnap2.exists() ? balSnap2.data() : {};
-                const { rem: remH2 } = myQuotaFor(selectedLeaveType, usedHoursFromRequests(), bal2);
-                if (hrs > remH2 + 0.01) {
-                    showToast(`❌ โควต้าไม่พอ — คงเหลือ ${balanceToDisplay(remH2, mySchedule)} แต่ขอลา ${hoursToDisplay(hrs, mySchedule)}`, 'error');
-                    return;
+                // เช็คกับสิทธิ์ของปีที่ลา (ยื่น ธ.ค. ลา ม.ค. = ใช้สิทธิ์ปีหน้า) ใบคร่อมปีเช็คทีละปี
+                const draft = { startDate: sd, endDate: ed, startTime: st, endTime: et, isHourly };
+                for (let y = leaveYearOf(sd); y <= leaveYearOf(ed); y++) {
+                    const need = Math.round(hrs * yearShare(draft, mySchedule, y) * 100) / 100;
+                    if (!(need > 0)) continue;
+                    const { rem: remH2 } = myQuotaFor(selectedLeaveType, usedHoursFromRequests(y), bal2, y);
+                    if (need > remH2 + 0.01) {
+                        showToast(`❌ โควต้าปี ${y + 543} ไม่พอ — คงเหลือ ${balanceToDisplay(remH2, mySchedule)} แต่ขอลา ${hoursToDisplay(need, mySchedule)}`, 'error');
+                        return;
+                    }
                 }
             }
 
@@ -4843,7 +4855,7 @@
                         const bs = await getDoc(balRef);
                         if (bs.exists()) {
                             const after = myRequests.map(r => r.id === id ? { ...r, status: 'cancelled' } : r);
-                            await setDoc(balRef, usedHoursDoc(after, mySchedule), { merge: true });
+                            await setDoc(balRef, usedHoursDoc(after, mySchedule, thisYear()), { merge: true });
                         }
                     } catch (e) { console.warn('sync usedHours:', e.message); }
                 }
