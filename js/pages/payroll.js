@@ -7,11 +7,11 @@
 // export XLSX/KBIZ และส่งสลิปทาง LINE
 // sendLineMessage ผูกกับ fbApp (Cloud Function client) ใน app.html จึงเรียกผ่าน window
 
-import { getDayWorkHours } from '../lib/leave-hours.js?v=20261226a';
-import { workDaySetOn } from '../lib/work-days.js?v=20261226a';
+import { getDayWorkHours } from '../lib/leave-hours.js?v=20261226b';
+import { workDaySetOn } from '../lib/work-days.js?v=20261226b';
 import { calcMonthlyWHT, recordTaxLines, buildYTD, taxMonthsFor, taxYearOf, ceYear, whtSummary, ALLOWANCE_FIELDS }
-    from '../lib/wht.js?v=20261226a';
-import { calcSSO } from '../lib/sso.js?v=20261226a';
+    from '../lib/wht.js?v=20261226b';
+import { calcSSO } from '../lib/sso.js?v=20261226b';
 
 // อัตราค่าจ้างต่อชั่วโมงที่ใช้คิดเงิน OT
 // ถ้าพนักงานตั้ง hourlyWage ไว้ ใช้ค่านั้น; ถ้าไม่ (พนักงานเงินเดือน = 0)
@@ -555,6 +555,7 @@ export default {
                     manual[r.uid]={
                         deductLeave:  r.deductLeave  || 0,
                         otherEarning: r.otherEarning || 0,
+                        otherEarningItems: r.otherEarningItems || [],
                         lateHours:    r.lateHours    || 0,
                     };
                 });
@@ -589,7 +590,7 @@ export default {
                     const odItems=(emp.otherDeducts||[]).filter(it=>it && (it.label || it.amount>0))
                         .map(it=>({label:it.label||'',amount:Number(it.amount)||0}));
                     const dOther=Math.round(odItems.reduce((s,it)=>s+it.amount,0)*100)/100;
-                    const mn=manual[emp.uid]||{deductLeave:0,otherEarning:0,lateHours:0};
+                    const mn=manual[emp.uid]||{deductLeave:0,otherEarning:0,otherEarningItems:[],lateHours:0};
                     // ตัวแปรภาษีแบบ PEAK เก็บไว้ทุกคน (แม้โหมดอื่น) — แก้รายคนแล้วเปลี่ยนเป็น
                     // "ตามขั้นบันได" จะได้คำนวณต่อได้เลยโดยไม่ต้องดึงยอดสะสมใหม่
                     const whtBase={
@@ -612,7 +613,7 @@ export default {
                         bankName:emp.bankName||'',bankAccount:emp.bankAccount||'',
                         baseSalary:base,dailyWage:daily,hourlyWage:hourly,commissionRate:commR,commissionMin:emp.commMin||emp.commissionMin||0,
                         workDays:wd,workHours:wh,commissionUnits:salesTotal,
-                        earningDaily:eD,earningHourly:eH,earningCommission:eC,otherEarning:mn.otherEarning,
+                        earningDaily:eD,earningHourly:eH,earningCommission:eC,otherEarning:mn.otherEarning,otherEarningItems:mn.otherEarningItems,
                         sickLeaveHours:lh.sick,personalLeaveHours:lh.personal,
                         vacationLeaveHours:lh.vacation,otherLeaveHours:lh.other,lateHours:mn.lateHours,
                         deductLeave:mn.deductLeave,deductSSO:dSSO,deductTax:dTax,otherDeduct:dOther,otherDeductItems:odItems,taxMode,taxCustomAmount:emp.taxCustomAmount||0,
@@ -677,7 +678,16 @@ export default {
                 <div class="bg-green-50 rounded-xl p-3 border border-green-100"><label class="pr-lbl" style="color:#15803d">\u0e23\u0e32\u0e22\u0e44\u0e14\u0e49\u0e08\u0e32\u0e01\u0e27\u0e31\u0e19 (\u0e3f)</label><p class="font-black text-green-700 num text-base mt-0.5" id="red">${fmt(r.earningDaily||0)}</p></div>
                 <div class="bg-green-50 rounded-xl p-3 border border-green-100"><label class="pr-lbl" style="color:#15803d">\u0e23\u0e32\u0e22\u0e44\u0e14\u0e49\u0e08\u0e32\u0e01\u0e0a\u0e21. (\u0e3f)</label><p class="font-black text-green-700 num text-base mt-0.5" id="reh">${fmt(r.earningHourly||0)}</p></div>
                 <div class="bg-green-50 rounded-xl p-3 border border-green-100"><label class="pr-lbl" style="color:#15803d">รายได้คอมมิชชั่น (฿)</label><p class="font-black text-green-700 num text-base mt-0.5" id="rec">${fmt(r.earningCommission||0)}</p><p id="rec-note" class="text-[10px] mt-0.5">${(commMin>0&&(r.commissionUnits||0)<commMin&&(r.commissionUnits||0)>0)?'<span class="text-red-500 font-bold">⚠️ ยอดไม่ถึงขั้นต่ำ</span>':''}</p></div>
-                <div><label class="pr-lbl">\u0e23\u0e32\u0e22\u0e44\u0e14\u0e49\u0e2d\u0e37\u0e48\u0e19\u0e46 (\u0e3f)</label><input ${RO} id="reo" type="number" class="pr-input num" value="${r.otherEarning||0}"></div>
+                <div><label class="pr-lbl">\u0e23\u0e32\u0e22\u0e44\u0e14\u0e49\u0e2d\u0e37\u0e48\u0e19\u0e46 (\u0e3f)</label><input readonly id="reo" type="number" class="pr-input num bg-slate-100" value="${r.otherEarning||0}"></div>
+              </div>
+              <div class="mt-4 pt-3 border-t border-slate-100">
+                <div class="flex items-center justify-between mb-2">
+                  <p class="pr-lbl">รายการรายได้อื่นๆ</p>
+                  ${isDraft ? `<button type="button" onclick="prOeAdd()"
+                    class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg transition-all text-[11px]">
+                    <i class="fa-solid fa-plus mr-1 text-slate-500"></i> เพิ่มรายการ</button>` : ''}
+                </div>
+                <div id="pr-oe-list" class="space-y-2"></div>
               </div>
             </div>
             <div class="pr-section"><p class="pr-section-title">\u0e01\u0e32\u0e23\u0e25\u0e32 (Leave)</p>
@@ -734,10 +744,15 @@ export default {
                 ? r.otherDeductItems
                 : (Number(r.otherDeduct)>0 ? [{label:'หักอื่นๆ', amount:Number(r.otherDeduct)}] : []);
             prOdRender(odInit, isDraft);
+            // รายได้อื่นๆ ก็เช่นกัน — ใบเก่ามีแต่ยอดรวม otherEarning
+            const oeInit = (r.otherEarningItems && r.otherEarningItems.length)
+                ? r.otherEarningItems
+                : (Number(r.otherEarning) ? [{label:'รายได้อื่นๆ', amount:Number(r.otherEarning)}] : []);
+            prOeRender(oeInit, isDraft);
 
             sEl('pr-net-prev').textContent=`\u0e3f ${fmt(r.netPay)}`;
             if(isDraft){
-                ['rb','rd','rh','rc','rwd','rwh','rcu','reo','rdl','rds','rdt','rtm']
+                ['rb','rd','rh','rc','rwd','rwh','rcu','rdl','rds','rdt','rtm']
                     .forEach(id=>sEl(id)?.addEventListener('input',prRecalc));
             }
             const sb=sEl('pr-save-btn'); if(sb) sb.style.display=isDraft?'':'none';
@@ -749,46 +764,65 @@ export default {
 
         // ── รายการหักอื่นๆ ในใบเงินเดือน (snapshot ที่คัดลอกมาจากโปรไฟล์ตอนสร้างงวด)
         // แก้เฉพาะงวดนี้ได้ ไม่ย้อนกลับไปแก้โปรไฟล์
-        let prOdDraft = true;
-        window.prOdRows = () =>
-            [...document.querySelectorAll('#pr-od-list .pr-od-row')].map(r=>({
-                label:  r.querySelector('.pr-od-label')?.value.trim() || '',
-                amount: Number(r.querySelector('.pr-od-amount')?.value) || 0,
-            }));
-
-        window.prOdRender = (items, isDraft) => {
-            prOdDraft = isDraft;
-            const box=sEl('pr-od-list'); if(!box) return;
-            const RO2 = isDraft ? '' : 'readonly';
-            box.innerHTML = (items||[]).map((it,i)=>`
-                <div class="pr-od-row flex gap-2 items-center">
-                  <input ${RO2} type="text" class="pr-input pr-od-label flex-1" value="${(it.label||'').replace(/"/g,'&quot;')}" placeholder="หักค่าอะไร">
-                  <input ${RO2} type="number" step="0.01" class="pr-input num pr-od-amount w-32" value="${Number(it.amount)||0}">
-                  ${isDraft?`<button type="button" onclick="prOdRemove(${i})" title="ลบรายการนี้"
-                    class="shrink-0 w-9 h-9 rounded-lg bg-red-50 hover:bg-red-100 text-red-500 transition-all">
-                    <i class="fa-solid fa-trash-can text-xs"></i></button>`:''}
-                </div>`).join('')
-                || `<p class="text-[11px] text-slate-400 font-medium py-2 text-center bg-slate-50 rounded-lg border border-dashed border-slate-200">
-                      ไม่มีรายการหักอื่นๆ${isDraft?' — ตั้งรายการประจำได้ที่ข้อมูลพนักงาน หรือกด "เพิ่มรายการ" สำหรับงวดนี้เท่านั้น':''}
-                    </p>`;
-            if(isDraft) box.querySelectorAll('.pr-od-amount').forEach(el=>el.addEventListener('input',prRecalc));
-            prRecalc();
+        // รายได้อื่นๆ (prOe*) กับหักอื่นๆ (prOd*) ใช้ตัวจัดการรายการชุดเดียวกัน
+        const prItemList = ({ boxId, removeFn, placeholder, emptyText, emptyHint }) => {
+            let draft = true;
+            const rows = () =>
+                [...document.querySelectorAll(`#${boxId} .pr-item-row`)].map(r=>({
+                    label:  r.querySelector('.pr-item-label')?.value.trim() || '',
+                    amount: Number(r.querySelector('.pr-item-amount')?.value) || 0,
+                }));
+            const render = (items, isDraft) => {
+                draft = isDraft;
+                const box=sEl(boxId); if(!box) return;
+                const RO2 = isDraft ? '' : 'readonly';
+                // .pr-input กว้าง 100% เสมอ (ชนะ w-32) — ต้องคุมความกว้างที่ div ครอบ
+                // ไม่งั้นช่องจำนวนเงินเบียดช่องชื่อรายการจนพิมพ์ไม่ได้
+                box.innerHTML = (items||[]).map((it,i)=>`
+                    <div class="pr-item-row flex gap-2 items-center">
+                      <div class="flex-1 min-w-0"><input ${RO2} type="text" class="pr-input pr-item-label" value="${(it.label||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" placeholder="${placeholder}"></div>
+                      <div class="w-24 sm:w-32 shrink-0"><input ${RO2} type="number" step="0.01" class="pr-input num pr-item-amount" value="${Number(it.amount)||''}" placeholder="0.00"></div>
+                      ${isDraft?`<button type="button" onclick="${removeFn}(${i})" title="ลบรายการนี้"
+                        class="shrink-0 w-9 h-9 rounded-lg bg-red-50 hover:bg-red-100 text-red-500 transition-all">
+                        <i class="fa-solid fa-trash-can text-xs"></i></button>`:''}
+                    </div>`).join('')
+                    || `<p class="text-[11px] text-slate-400 font-medium py-2 text-center bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                          ${emptyText}${isDraft?emptyHint:''}
+                        </p>`;
+                if(isDraft) box.querySelectorAll('.pr-item-amount').forEach(el=>el.addEventListener('input',prRecalc));
+                prRecalc();
+            };
+            const add = () => {
+                render([...rows(), {label:'',amount:0}], draft);
+                document.querySelector(`#${boxId} .pr-item-row:last-child .pr-item-label`)?.focus();
+            };
+            const remove = (i) => {
+                const items=rows(); items.splice(i,1);
+                render(items, draft);
+            };
+            return { rows, render, add, remove };
         };
-
-        window.prOdAdd = () => {
-            prOdRender([...prOdRows(), {label:'',amount:0}], prOdDraft);
-            document.querySelector('#pr-od-list .pr-od-row:last-child .pr-od-label')?.focus();
-        };
-
-        window.prOdRemove = (i) => {
-            const items=prOdRows(); items.splice(i,1);
-            prOdRender(items, prOdDraft);
-        };
+        const prOd = prItemList({ boxId:'pr-od-list', removeFn:'prOdRemove', placeholder:'หักค่าอะไร', emptyText:'ไม่มีรายการหักอื่นๆ',
+            emptyHint:' — ตั้งรายการประจำได้ที่ข้อมูลพนักงาน หรือกด "เพิ่มรายการ" สำหรับงวดนี้เท่านั้น' });
+        const prOe = prItemList({ boxId:'pr-oe-list', removeFn:'prOeRemove', placeholder:'รายได้ค่าอะไร เช่น โบนัส, เบี้ยขยัน', emptyText:'ไม่มีรายได้อื่นๆ',
+            emptyHint:' — กด "เพิ่มรายการ" เพื่อเพิ่มในงวดนี้' });
+        window.prOdRows = prOd.rows;
+        window.prOdRender = prOd.render;
+        window.prOdAdd = prOd.add;
+        window.prOdRemove = prOd.remove;
+        window.prOeRows = prOe.rows;
+        window.prOeRender = prOe.render;
+        window.prOeAdd = prOe.add;
+        window.prOeRemove = prOe.remove;
+        const prItemSum = items => Math.round(items.reduce((s,it)=>s+it.amount,0)*100)/100;
 
         let prWhtLast = null;   // ผลภาษีแบบ PEAK ล่าสุดในหน้าแก้รายคน — prSaveRec เก็บลงใบ
         window.prRecalc = () => {
             const b=gN('rb'),d=gN('rd'),h=gN('rh'),c=gN('rc');
-            const wd=gN('rwd'),wh=gN('rwh'),cu=gN('rcu'),eo=gN('reo');
+            const wd=gN('rwd'),wh=gN('rwh'),cu=gN('rcu');
+            // รายได้อื่นๆ มาจากผลรวมรายการย่อย ช่อง reo เป็นแค่ที่แสดงผล
+            const eo=prItemSum(prOeRows());
+            const reoEl=sEl('reo'); if(reoEl) reoEl.value=eo;
             const tm=sEl('rtm')?.value||'No';
             const cm=gN('rcm');
             // toggle หักภาษี field: custom = แก้ได้, อื่นๆ = readonly
@@ -810,7 +844,7 @@ export default {
             }
             const tEar=b+eD+eH+eC+eo;
             // \u0e2b\u0e31\u0e01\u0e2d\u0e37\u0e48\u0e19\u0e46 \u0e21\u0e32\u0e08\u0e32\u0e01\u0e1c\u0e25\u0e23\u0e27\u0e21\u0e02\u0e2d\u0e07\u0e23\u0e32\u0e22\u0e01\u0e32\u0e23\u0e22\u0e48\u0e2d\u0e22 \u0e0a\u0e48\u0e2d\u0e07 rdo \u0e40\u0e1b\u0e47\u0e19\u0e41\u0e04\u0e48\u0e17\u0e35\u0e48\u0e41\u0e2a\u0e14\u0e07\u0e1c\u0e25
-            const dOther=Math.round(prOdRows().reduce((s,it)=>s+it.amount,0)*100)/100;
+            const dOther=prItemSum(prOdRows());
             const rdoEl=sEl('rdo'); if(rdoEl) rdoEl.value=dOther;
             // \u0e20\u0e32\u0e29\u0e35: \u0e07\u0e27\u0e14\u0e17\u0e35\u0e48\u0e1b\u0e34\u0e14\u0e41\u0e25\u0e49\u0e27\u0e44\u0e21\u0e48\u0e04\u0e33\u0e19\u0e27\u0e13\u0e17\u0e31\u0e1a \u0e43\u0e0a\u0e49\u0e22\u0e2d\u0e14\u0e17\u0e35\u0e48\u0e1a\u0e31\u0e19\u0e17\u0e36\u0e01\u0e44\u0e27\u0e49
             // \u0e02\u0e31\u0e49\u0e19\u0e1a\u0e31\u0e19\u0e44\u0e14 = \u0e41\u0e1a\u0e1a PEAK \u0e15\u0e49\u0e2d\u0e07\u0e21\u0e35 whtBase (\u0e22\u0e2d\u0e14\u0e2a\u0e30\u0e2a\u0e21) \u0e08\u0e32\u0e01\u0e15\u0e2d\u0e19\u0e01\u0e14 "\u0e04\u0e33\u0e19\u0e27\u0e13\u0e2d\u0e31\u0e15\u0e42\u0e19\u0e21\u0e31\u0e15\u0e34"
@@ -842,7 +876,9 @@ export default {
         window.prSaveRec = async () => {
             if(!editId) return;
             const b=gN('rb'),d=gN('rd'),h=gN('rh'),c=gN('rc');
-            const wd=gN('rwd'),wh=gN('rwh'),cu=gN('rcu'),eo=gN('reo');
+            const wd=gN('rwd'),wh=gN('rwh'),cu=gN('rcu');
+            const oeItems=prOeRows().filter(it=>it.label||it.amount);
+            const eo=prItemSum(oeItems);
             const tm=sEl('rtm')?.value||'No';
             const cm=gN('rcm');
             const eD=d*wd,eH=h*wh,eC=(cm>0&&cu<cm) ? 0 : cu*(c/100);
@@ -857,7 +893,7 @@ export default {
                     nickname:gV('rn'),lineId:gV('rl'),
                     baseSalary:b,dailyWage:d,hourlyWage:h,commissionRate:c,commissionMin:cm,
                     workDays:wd,workHours:wh,commissionUnits:cu,
-                    earningDaily:eD,earningHourly:eH,earningCommission:eC,otherEarning:eo,
+                    earningDaily:eD,earningHourly:eH,earningCommission:eC,otherEarning:eo,otherEarningItems:oeItems,
                     sickLeaveHours:gN('rls'),personalLeaveHours:gN('rlp'),
                     vacationLeaveHours:gN('rlv'),otherLeaveHours:gN('rlo'),lateHours:gN('rlt'),
                     deductLeave:gN('rdl'),deductSSO:gN('rds'),deductTax:gN('rdt'),
@@ -1445,13 +1481,17 @@ export default {
                 row('ไม่ได้บันทึกเวลา (เข้า-ออก)', `${r.missingCheckIn||0}-${r.missingCheckOut||0}`),
             ];
 
-            // รายได้
+            // รายได้ — แจกแจงรายได้อื่นๆ ทีละรายการ (ใบเก่าที่ไม่มีรายการย่อยแสดงยอดรวม)
+            const oeItems = (r.otherEarningItems||[]).filter(it => it && (it.label || it.amount));
+            const otherEarningRows = oeItems.length
+                ? oeItems.map(it => row(`• ${it.label || 'รายได้อื่นๆ'}`, fmtI(it.amount)))
+                : [row('รายได้อื่นๆ', fmtI(r.otherEarning))];
             const earningRows = [
                 row('เงินเดือน ('+(r.workDays||0)+')', fmtI(r.baseSalary)),
                 row('รายวัน ('+(r.workDays||0)+')',     fmtI(r.earningDaily)),
                 row('รายชั่วโมง ('+(r.workHours||0)+')',fmtI(r.earningHourly)),
                 row('คอมมิชชั่น ('+(r.commissionUnits||0)+')', fmtI(r.earningCommission)),
-                row('รายได้อื่นๆ',                     fmtI(r.otherEarning)),
+                ...otherEarningRows,
                 { type:'box', layout:'horizontal', margin:'xs',
                   contents:[
                     { type:'text', text:'รวมเงินได้', size:'sm', weight:'bold', color:'#18181b', flex:4 },
@@ -1552,6 +1592,7 @@ export default {
             if(unsubRec) unsubRec();
             ['prSel','prOpenCreate','prCloseCreate','prDoCreate','prGenAll',
              'prOpenRec','prCloseRec','prRecalc','prSaveRec',
+             'prOdRows','prOdRender','prOdAdd','prOdRemove','prOeRows','prOeRender','prOeAdd','prOeRemove',
              'prFinal','prPaid','prReopen','prDel','prCSV','prXLSX',
              'prBankOpen','prBankClose','prBankExport','prBankToggleAll','prBankUpdateCount',
              'prLineOpen','prLineClose','prLineFilter','prLineToggleAll','prLineSend'

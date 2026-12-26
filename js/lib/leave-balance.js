@@ -27,8 +27,8 @@
 // ฟังก์ชันในไฟล์นี้บริสุทธิ์ทั้งหมด (ยกเว้นอ่านวันหยุดผ่าน countLeaveWorkDays)
 // ไม่แตะ Firestore ไม่แตะ DOM — ดู tests/leave-balance.test.mjs
 
-import { getLeaveTypeInfo } from './leave-types.js?v=20261226a';
-import { getDayWorkHours, countLeaveWorkDays, calcLeaveHours } from './leave-hours.js?v=20261226a';
+import { getLeaveTypeInfo } from './leave-types.js?v=20261226b';
+import { getDayWorkHours, countLeaveWorkDays, calcLeaveHours } from './leave-hours.js?v=20261226b';
 
 /** ประเภทลาที่มีโควตา (อื่นๆ ไม่นับ) */
 export const QUOTA_TYPES = ['sick', 'personal', 'vacation', 'maternity', 'ordain', 'military'];
