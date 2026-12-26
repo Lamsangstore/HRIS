@@ -38,7 +38,7 @@ const check = makeChecker();
 // ── ฝั่งใบเงินเดือน ──────────────────────────────────────────────────────────
 {
     const code = slice('// ── รายการหักอื่นๆ ในใบเงินเดือน', 'window.prRecalc = ');
-    const w = new JSDOM(`<div id="pr-od-list"></div>`, { runScripts: 'outside-only' }).window;
+    const w = new JSDOM(`<div id="pr-od-list"></div><div id="pr-oe-list"></div>`, { runScripts: 'outside-only' }).window;
     w.sEl = (id) => w.document.getElementById(id);
     w.prRecalc = () => {};   // ทดสอบเฉพาะการจัดการรายการ ไม่รวมการคำนวณเงิน
     w.eval(code);
@@ -57,6 +57,18 @@ const check = makeChecker();
     w.prOdRender([{label:'เงินกู้',amount:940}], false);
     check('งวดที่ปิดแล้ว: ช่องถูกล็อก readonly', /readonly/.test(html()), true);
     check('งวดที่ปิดแล้ว: ไม่มีปุ่มลบ', /prOdRemove\(/.test(html()), false);
+
+    // รายได้อื่นๆ ใช้ตัวจัดการชุดเดียวกัน แต่ต้องไม่ปนกับรายการหัก
+    w.prOeRender([], true);
+    w.prOeAdd();
+    const oe = w.document.getElementById('pr-oe-list');
+    oe.querySelector('.pr-item-label').value = 'โบนัส "Q4" & พิเศษ';
+    oe.querySelector('.pr-item-amount').value = '500.5';
+    w.prOeAdd();
+    check('รายได้อื่นๆ: เพิ่มแถวแล้วชื่อ/ยอดที่พิมพ์ไว้ไม่หาย', w.prOeRows(), [{label:'โบนัส "Q4" & พิเศษ',amount:500.5},{label:'',amount:0}]);
+    check('รายได้อื่นๆ: ไม่ปนกับรายการหัก', w.prOdRows(), [{label:'เงินกู้',amount:940}]);
+    w.prOeRemove(0);
+    check('รายได้อื่นๆ: ลบรายการได้', w.prOeRows().length, 1);
 }
 
 // ── ใบเก่าที่มีแต่ยอดรวม ยังไม่มีรายการย่อย ──────────────────────────────────
@@ -78,6 +90,15 @@ const check = makeChecker();
 
     const dOther = odInit({otherDeduct:1140}).reduce((s,it) => s + it.amount, 0);
     check('รวมหัก = ประกันสังคม 625 + หักอื่นๆ 1140 ต้องได้ 1765 ตรงกับหน้ารายการ', 625 + dOther, 1765);
+}
+
+// ── รายได้อื่นๆ ใบเก่าที่มีแต่ยอดรวม ─────────────────────────────────────────
+{
+    const snippet = slice('// รายได้อื่นๆ ก็เช่นกัน', 'prOeRender(oeInit, isDraft);');
+    const oeInit = (r) => new Function('r', snippet + '; return oeInit;')(r);
+    check('รายได้อื่นๆ ใบเก่า → กู้ยอดเป็น 1 รายการ', oeInit({otherEarning:1000}), [{label:'รายได้อื่นๆ',amount:1000}]);
+    check('รายได้อื่นๆ มีรายการย่อย → ใช้ของเดิม', oeInit({otherEarning:300, otherEarningItems:[{label:'โบนัส',amount:300}]}), [{label:'โบนัส',amount:300}]);
+    check('ไม่มีรายได้อื่นๆ → list ว่าง', oeInit({}), []);
 }
 
 check.done('หักอื่นๆ');
