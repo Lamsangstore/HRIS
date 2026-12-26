@@ -50,6 +50,14 @@ await deny('พนักงานเขียนทับทั้ง doc เพ
     setDoc(doc(asEmp, P('leave_balances', EMP)), { vacation: { totalHours: 99999, usedHours: 0 } }));
 await ok('พนักงานคืน usedHours ตอนยกเลิกใบลาได้ (โค้ดจริงต้องใช้)',
     updateDoc(doc(asEmp, P('leave_balances', EMP)), { 'vacation.usedHours': 0 }));
+await deny('พนักงานเพิ่มโควตาแยกปีให้ตัวเองไม่ได้',
+    setDoc(doc(asEmp, P('leave_balances', EMP)), { quotaYears: { 2027: { vacation: { totalHours: 99999 } } } }, { merge: true }));
+await ok('หัวหน้า/แอดมินตั้งโควตาแยกปีได้',
+    setDoc(doc(asMgr, P('leave_balances', EMP)), { quotaYears: { 2027: { vacation: { totalHours: 96 } } } }, { merge: true }));
+await deny('พนักงานแก้โควตาแยกปีที่ตั้งไว้แล้วไม่ได้',
+    setDoc(doc(asEmp, P('leave_balances', EMP)), { quotaYears: { 2027: { vacation: { totalHours: 99999 } } } }, { merge: true }));
+await ok('มีโควตาแยกปีแล้ว พนักงานยังคืน usedHours ได้',
+    setDoc(doc(asEmp, P('leave_balances', EMP)), { usedYear: 2026, vacation: { usedHours: 0 } }, { merge: true }));
 await deny('พนักงานแก้โควตาคนอื่นไม่ได้',
     updateDoc(doc(asOther, P('leave_balances', EMP)), { 'vacation.usedHours': 0 }));
 await ok('หัวหน้าแก้โควตาได้ (ตอนอนุมัติลา)',

@@ -6,7 +6,7 @@
 // 2) ชม./วัน เปลี่ยนจาก 7 → 8 — ลาเต็มวัน 2 ครั้งขึ้นเป็น "ใช้ 1 วัน 7 ชม."
 //    สิทธิ์ลากิจ 3 วันขึ้นเป็น "2 วัน 5 ชม." และใบเต็มวันขึ้นเป็น "7 ชม."
 import {
-    QUOTA_TYPES, leaveDays, leaveHoursNow, usedHoursByType, quotaFor, usedHoursDoc, rescaleQuotaDoc, yearShare,
+    QUOTA_TYPES, leaveDays, leaveHoursNow, usedHoursByType, quotaFor, quotaHoursOf, yearQuotaDoc, usedHoursDoc, rescaleQuotaDoc, yearShare,
 } from '../js/lib/leave-balance.js';
 import { balanceToDisplay, hoursToDisplay, requestHours, countLeaveWorkDays } from '../js/lib/leave-hours.js';
 import { makeChecker } from './extract.mjs';
@@ -115,6 +115,19 @@ const S7 = { ...S8, breakMinutes: 60 };                                         
     check('ตัวนับรุ่นเก่าไม่มี usedYear = ยอดปี 2026',
           [quotaFor('vacation', { vacation: { totalHours: 128, usedHours: 40 } }, null, S, 2026).used,
            quotaFor('vacation', { vacation: { totalHours: 128, usedHours: 40 } }, null, S, 2027).used], [40, 0]);
+}
+
+// ── 6. โควตาแยกปี ────────────────────────────────────────────────────────────
+{
+    const S = { workDays: [1,2,3,4,5], workStart: '08:00', workEnd: '17:00', breakStart: '12:00', breakMinutes: 60 };
+    const bal = { vacation: { totalHours: 80 }, ...yearQuotaDoc({ vacation: 12 }, S, 2027) };
+    const max = (y, b = bal) => quotaFor('vacation', b, {}, S, y).max;
+    check('ตั้งปี 2027 → ปี 2026 เท่าเดิม ปี 2027 เป็นต้นไปใช้ค่าใหม่', [max(2026), max(2027), max(2030)], [80, 96, 96]);
+    check('ประเภทที่ไม่ได้ตั้งในปีนั้นใช้ค่าเดิม', quotaHoursOf('sick', { ...bal, sick: { totalHours: 240 } }, 2027), 240);
+    check('ไม่เคยตั้งเลย → null (ผู้เรียกใช้ค่าเริ่มต้น)', quotaHoursOf('sick', bal, 2027), null);
+    check('ตั้งเป็น 0 วัน = ไม่มีสิทธิ์ ไม่ใช่ค่าเริ่มต้น', max(2027, yearQuotaDoc({ vacation: 0 }, S, 2027)), 0);
+    check('ชม./วัน เปลี่ยน → โควตาแยกปีปรับตาม', rescaleQuotaDoc(bal, 8, 7),
+          { vacation: { totalHours: 70 }, quotaYears: { 2027: { vacation: { totalHours: 84 } } } });
 }
 
 check.done('โควตาการลา');
