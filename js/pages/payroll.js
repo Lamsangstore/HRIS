@@ -781,7 +781,7 @@ export default {
                 box.innerHTML = (items||[]).map((it,i)=>`
                     <div class="pr-item-row flex gap-2 items-center">
                       <div class="flex-1 min-w-0"><input ${RO2} type="text" class="pr-input pr-item-label" value="${(it.label||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" placeholder="${placeholder}"></div>
-                      <div class="w-32 shrink-0"><input ${RO2} type="number" step="0.01" class="pr-input num pr-item-amount" value="${Number(it.amount)||''}" placeholder="0.00"></div>
+                      <div class="w-24 sm:w-32 shrink-0"><input ${RO2} type="number" step="0.01" class="pr-input num pr-item-amount" value="${Number(it.amount)||''}" placeholder="0.00"></div>
                       ${isDraft?`<button type="button" onclick="${removeFn}(${i})" title="ลบรายการนี้"
                         class="shrink-0 w-9 h-9 rounded-lg bg-red-50 hover:bg-red-100 text-red-500 transition-all">
                         <i class="fa-solid fa-trash-can text-xs"></i></button>`:''}
