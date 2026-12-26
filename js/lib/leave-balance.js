@@ -20,11 +20,15 @@
 // ทุกฟังก์ชันที่คิดยอดใช้ไปจึงต้องส่ง year มาเสมอ (เทสต์ guards ตรวจทุกจุดที่เรียก)
 // ใบลาที่คร่อมปี (เช่น 30 ธ.ค.–2 ม.ค.) แบ่งตามชั่วโมงทำงานที่ตกในแต่ละปี
 //
+// โควตาแยกปี: leave_balances/{uid}.quotaYears['2027'].<type>.totalHours
+// ปีที่ไม่ได้ตั้งไว้ใช้ค่าของปีล่าสุดก่อนหน้า ถ้าไม่มีเลยใช้ <type>.totalHours (ค่าเดิมก่อนแยกปี)
+// แล้วค่อยเป็นค่าเริ่มต้นของบริษัท — อ่านผ่าน quotaHoursOf เท่านั้น
+//
 // ฟังก์ชันในไฟล์นี้บริสุทธิ์ทั้งหมด (ยกเว้นอ่านวันหยุดผ่าน countLeaveWorkDays)
 // ไม่แตะ Firestore ไม่แตะ DOM — ดู tests/leave-balance.test.mjs
 
-import { getLeaveTypeInfo } from './leave-types.js?v=20261127a';
-import { getDayWorkHours, countLeaveWorkDays, calcLeaveHours } from './leave-hours.js?v=20261127a';
+import { getLeaveTypeInfo } from './leave-types.js?v=20261226a';
+import { getDayWorkHours, countLeaveWorkDays, calcLeaveHours } from './leave-hours.js?v=20261226a';
 
 /** ประเภทลาที่มีโควตา (อื่นๆ ไม่นับ) */
 export const QUOTA_TYPES = ['sick', 'personal', 'vacation', 'maternity', 'ordain', 'military'];
@@ -109,15 +113,40 @@ export function usedHoursByType(requests, schedule, year) {
 }
 
 /**
+ * สิทธิ์ (ชั่วโมง) ที่ admin ตั้งไว้สำหรับปี year — null ถ้าไม่เคยตั้ง
+ * ใช้ค่าของปีล่าสุดที่ตั้งไว้ซึ่งไม่เกินปี year (ตั้งปี 2027 ครั้งเดียว มีผลถึงปีต่อๆ ไป)
+ */
+export function quotaHoursOf(tid, balance, year) {
+    const years = (balance || {}).quotaYears || {};
+    const from = Object.keys(years).map(Number)
+        .filter(y => y <= year && years[y]?.[tid]?.totalHours != null)
+        .sort((a, b) => b - a)[0];
+    return (from != null ? years[from][tid].totalHours : balance?.[tid]?.totalHours) ?? null;
+}
+
+/**
+ * เอกสารตั้งโควตาของปี year — เขียนด้วย setDoc(..., { merge: true }) เท่านั้น
+ * daysByType = { sick: 30, ... } ประเภทที่ไม่ใส่มาไม่ถูกแตะ
+ * (ห้ามใช้ key แบบ 'sick.totalHours' กับ setDoc — Firestore จะสร้าง field ชื่อมีจุดจริงๆ
+ *  เคยพัง: พนักงานใหม่ที่ยังไม่มีเอกสาร กดบันทึกแล้วขึ้นสำเร็จแต่สิทธิ์ไม่มีผล)
+ */
+export function yearQuotaDoc(daysByType, schedule, year) {
+    const hpd = hoursPerDayOf(schedule);
+    return { quotaYears: { [year]: Object.fromEntries(
+        Object.entries(daysByType).map(([t, d]) => [t, { totalHours: round2(d * hpd) }])) } };
+}
+
+/**
  * สิทธิ์ / ใช้ไป / คงเหลือ (ชั่วโมง) ของประเภทลาหนึ่ง ในปี year
- * balance = เอกสาร leave_balances/{uid} (totalHours = สิทธิ์ต่อปี)
+ * balance = เอกสาร leave_balances/{uid} (สิทธิ์ของแต่ละปีดู quotaHoursOf)
  * usedMap = ผลของ usedHoursByType ปีเดียวกัน — ส่ง null ถ้าโหลดใบลาไม่สำเร็จ จะใช้
  *           ตัวนับใน Firestore แทน (ดีกว่าโชว์ว่ายังไม่ได้ใช้เลย แล้วพนักงานยื่นลาเกินสิทธิ์)
  *           แต่เฉพาะเมื่อตัวนับเป็นของปีเดียวกัน — ข้ามปีแล้วตัวนับเก่าไม่เกี่ยว
  */
 export function quotaFor(tid, balance, usedMap, schedule, year) {
     const b = (balance || {})[tid] || {};
-    const max  = b.totalHours != null ? b.totalHours : round2(getLeaveTypeInfo(tid).maxDays * hoursPerDayOf(schedule));
+    const totalHours = quotaHoursOf(tid, balance, year);
+    const max  = totalHours != null ? totalHours : round2(getLeaveTypeInfo(tid).maxDays * hoursPerDayOf(schedule));
     const storedYear = (balance || {}).usedYear ?? LEGACY_USED_YEAR;
     const used = usedMap ? (usedMap[tid] || 0) : (storedYear === year ? (b.usedHours || 0) : 0);
     return { max, used, rem: Math.max(0, round2(max - used)) };
@@ -145,6 +174,13 @@ export function rescaleQuotaDoc(balance, oldHpd, newHpd) {
         const total = balance?.[t]?.totalHours;
         if (total == null) continue;
         out[t] = { totalHours: round2(total / oldHpd * newHpd) };
+    }
+    // โควตาที่ตั้งแยกปีไว้ก็ต้องปรับด้วยทุกปี
+    for (const [y, types] of Object.entries(balance?.quotaYears || {})) {
+        for (const [t, q] of Object.entries(types || {})) {
+            if (q?.totalHours == null) continue;
+            ((out.quotaYears ||= {})[y] ||= {})[t] = { totalHours: round2(q.totalHours / oldHpd * newHpd) };
+        }
     }
     return Object.keys(out).length ? out : null;
 }

@@ -5,10 +5,10 @@
 //
 // ประเภทลา + ตัวคำนวณชั่วโมง import จาก module / ที่เหลือเป็น global บน window
 
-import { LEAVE_TYPES, colorVariants } from '../lib/leave-types.js?v=20261127a';
-import { requestHours, getDayWorkHours, balanceToDisplay, hhmmToMins } from '../lib/leave-hours.js?v=20261127a';
-import { QUOTA_TYPES, usedHoursByType, usedHoursDoc, rescaleQuotaDoc } from '../lib/leave-balance.js?v=20261127a';
-import { workDaysOn, workDaysHistoryOf, normalizeWorkDaysHistory } from '../lib/work-days.js?v=20261127a';
+import { LEAVE_TYPES, colorVariants } from '../lib/leave-types.js?v=20261226a';
+import { requestHours, getDayWorkHours, balanceToDisplay, hhmmToMins } from '../lib/leave-hours.js?v=20261226a';
+import { QUOTA_TYPES, usedHoursByType, usedHoursDoc, rescaleQuotaDoc, quotaHoursOf, yearQuotaDoc } from '../lib/leave-balance.js?v=20261226a';
+import { workDaysOn, workDaysHistoryOf, normalizeWorkDaysHistory } from '../lib/work-days.js?v=20261226a';
 
 export default {
     title: 'ตั้งค่าการลา',
@@ -66,6 +66,25 @@ export default {
     <div id="backfill-result" class="hidden mt-4 pt-4 border-t border-slate-100"></div>
   </div>
 
+  <!-- ตั้งโควตาทุกคนพร้อมกัน แยกปี -->
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 mb-6">
+    <div class="flex items-center justify-between gap-3">
+      <h3 class="font-black text-slate-800 text-sm uppercase tracking-widest flex items-center gap-2">
+        <i class="fa-solid fa-users text-brand-500"></i> ตั้งโควต้าทุกคน
+      </h3>
+      <select id="bulk-quota-year" aria-label="ปีของโควต้าที่จะตั้งให้ทุกคน"
+        class="border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-bold focus:border-brand-500 focus:outline-none"></select>
+    </div>
+    <p class="text-[11px] text-slate-400 font-medium mt-1 mb-4">
+      กรอกเป็นวัน ช่องที่เว้นว่างไม่เปลี่ยน · มีผลตั้งแต่ปีที่เลือกไปจนถึงปีที่ตั้งค่าใหม่ · ไม่รวมพนักงานที่ลาออก
+    </p>
+    <div id="bulk-quota-form" class="grid grid-cols-2 md:grid-cols-3 gap-3"></div>
+    <button onclick="saveQuotaAll()" id="bulk-quota-btn"
+      class="mt-4 w-full bg-brand-600 hover:bg-brand-700 text-white font-black py-3 rounded-xl transition-all text-sm shadow-md">
+      <i class="fa-solid fa-save mr-2"></i> บันทึกให้ทุกคน
+    </button>
+  </div>
+
   <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
 
     <!-- Employee List (left) -->
@@ -100,8 +119,23 @@ export default {
         let selectedEmpUid = null;
         // ประวัติวันทำงานที่กำลังแก้ [{ from:'' | 'YYYY-MM-DD', workDays:[...] }]
         let wdHist = [];
-        // สิทธิ์ลาเป็นรายปีปฏิทิน — หน้านี้แสดงและบันทึกยอดใช้ไปของปีปัจจุบัน
+        // สิทธิ์ลาเป็นรายปีปฏิทิน — ตัวนับ usedHours ที่บันทึกเป็นของปีปัจจุบันเสมอ
         const thisYear = () => Number(todayTH().slice(0, 4));
+        const DEFAULT_SCHED = { workStart: '08:00', workEnd: '17:00', breakMinutes: 60 };
+        const quotaTypes = LEAVE_TYPES.filter(t => t.maxDays > 0);
+        // ปีของโควตาที่กำลังดู/แก้รายคน — ตั้งล่วงหน้าได้ 2 ปี
+        let quotaYear = thisYear();
+        const yearOptions = sel => [0, 1, 2].map(n => thisYear() + n)
+            .map(y => `<option value="${y}" ${y === sel ? 'selected' : ''}>ปี ${y + 543}</option>`).join('');
+
+        // ปลายปี (ต.ค. เป็นต้นไป) มักเข้ามาตั้งของปีหน้า
+        document.getElementById('bulk-quota-year').innerHTML =
+            yearOptions(thisYear() + (Number(todayTH().slice(5, 7)) >= 10 ? 1 : 0));
+        document.getElementById('bulk-quota-form').innerHTML = quotaTypes.map(t => `
+            <label class="block text-xs font-bold text-slate-500">${t.label}
+              <input type="number" id="bulk-quota-${t.id}" min="0" step="0.5" placeholder="ไม่เปลี่ยน"
+                class="mt-1 w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm font-bold focus:border-brand-500 focus:outline-none">
+            </label>`).join('');
 
         const unsub = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'users'), snap => {
             allEmps = snap.docs.map(d => d.data()).filter(e => e.uid);
@@ -142,6 +176,7 @@ export default {
             }));
             const emp = allEmps.find(e => e.uid === uid);
             if (!emp) return;
+            const year = quotaYear;
 
             // โหลด schedule, balance และ approved requests พร้อมกัน
             const [schedSnap, balSnap, reqSnap] = await Promise.all([
@@ -154,12 +189,14 @@ export default {
                 )),
             ]);
 
+            if (selectedEmpUid !== uid || quotaYear !== year) return;   // ระหว่างโหลดเลือกคน/ปีอื่นไปแล้ว
+
             const sched = schedSnap.exists() ? schedSnap.data() : { workDays:[1,2,3,4,5], workStart:'08:00', workEnd:'17:00', breakMinutes:60, holidays:[] };
             const balRaw = balSnap.exists() ? balSnap.data() : {};
 
             // "ใช้ไป" คิดจากใบลาที่อนุมัติแล้วเท่านั้น (source of truth) — ตัวนับ usedHours
             // ใน Firestore เป็นแค่สำเนา เดิมเอาค่าที่มากกว่า ตัวนับที่เพี้ยนสูงเลยไม่เคยหาย
-            const usedMap = usedHoursByType(reqSnap.docs.map(d => d.data()), sched, thisYear());
+            const usedMap = usedHoursByType(reqSnap.docs.map(d => d.data()), sched, quotaYear);
             const bal = { ...balRaw };
             QUOTA_TYPES.forEach(tid => {
                 bal[tid] = { ...(bal[tid] || {}), usedHours: usedMap[tid] || 0 };
@@ -249,9 +286,13 @@ export default {
 
             <!-- Leave Quota -->
             <div class="bg-white rounded-2xl border border-slate-200 p-6">
-              <h4 class="font-black text-slate-800 mb-1 flex items-center gap-2 uppercase text-sm tracking-widest">
-                <i class="fa-solid fa-sliders text-brand-500"></i> โควต้าวันลาประจำปี ${thisYear() + 543}
-              </h4>
+              <div class="flex items-center justify-between gap-3 mb-1">
+                <h4 class="font-black text-slate-800 flex items-center gap-2 uppercase text-sm tracking-widest">
+                  <i class="fa-solid fa-sliders text-brand-500"></i> โควต้าวันลาประจำปี
+                </h4>
+                <select id="quota-year" onchange="setQuotaYear(this.value)" aria-label="ปีของโควต้า"
+                  class="border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-bold focus:border-brand-500 focus:outline-none">${yearOptions(quotaYear)}</select>
+              </div>
               <p class="text-[11px] text-slate-400 mb-5 font-medium">
                 คำนวณจาก <span class="font-black text-brand-600">${hpd.toFixed(1)} ชม./วัน</span>
                 (${sched.workStart||'08:00'} – ${sched.workEnd||'17:00'} พัก ${sched.breakStart||'12:00'} ${sched.breakMinutes??60} นาที)
@@ -261,13 +302,14 @@ export default {
                     const b        = bal[t.id] || {};
                     const cv       = colorVariants(t.color);
                     const usedHrs  = b.usedHours  || 0;
-                    const totalHrs = b.totalHours != null ? b.totalHours : (t.maxDays * hpd);
+                    const totalHours = quotaHoursOf(t.id, bal, quotaYear);   // null = ยังไม่เคยตั้ง
+                    const totalHrs = totalHours != null ? totalHours : (t.maxDays * hpd);
                     // แปลง ชม. → วัน เพื่อแสดงใน input (ช่องนี้ต้องเป็นตัวเลขวันล้วน เพราะอ่านค่ากลับไปคำนวณ)
                     const totalDays = Math.round(totalHrs / hpd * 10) / 10;
                     const remHrs    = Math.max(0, totalHrs - usedHrs);
                     // สิทธิ์ที่ตั้งเป็นวันต้องหารลงตัวทีละครึ่งวัน ถ้าไม่ลงตัว = ตั้งไว้ตอน ชม./วัน
                     // ยังเป็นค่าอื่น แล้วตารางงานถูกแก้ทีหลังโดยไม่ได้ปรับโควต้าตาม
-                    const oddDays = b.totalHours != null && totalHrs > 0
+                    const oddDays = totalHours != null && totalHrs > 0
                         && Math.abs(totalHrs / hpd * 2 - Math.round(totalHrs / hpd * 2)) > 0.02;
                     return `
                     <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
@@ -305,7 +347,8 @@ export default {
                 }).join('')}
               </div>
               <p class="text-[10px] text-slate-400 mt-3 text-center font-medium">
-                กรอกเป็น "วัน" — ระบบแปลงเป็นชั่วโมงอัตโนมัติตาม schedule
+                กรอกเป็น "วัน" — ระบบแปลงเป็นชั่วโมงอัตโนมัติตาม schedule<br>
+                มีผลตั้งแต่ปี ${quotaYear + 543} ไปจนถึงปีที่ตั้งค่าใหม่ ไม่กระทบปีก่อนหน้า
               </p>
               <div class="mt-4 flex gap-3">
                 <button onclick="recalcUsedHours()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-black py-3 rounded-xl transition-all text-sm border-2 border-slate-200">
@@ -443,6 +486,7 @@ export default {
                     const used = usedHoursDoc(apprSnap.docs.map(d => d.data()), newSched, thisYear());
                     const balDoc = { usedYear: used.usedYear };
                     QUOTA_TYPES.forEach(t => { balDoc[t] = { ...used[t], ...(rescaled[t] || {}) }; });
+                    if (rescaled.quotaYears) balDoc.quotaYears = rescaled.quotaYears;
                     b.set(balRef, balDoc, { merge: true });
                 }
                 await b.commit();
@@ -481,7 +525,7 @@ export default {
                 } else {
                     // doc ไม่มีเลย — สร้างใหม่
                     const hpd2 = getDayWorkHours(empSched2);
-                    const initDoc = {};
+                    const initDoc = { usedYear: usedDoc.usedYear };
                     LEAVE_TYPES.filter(t => t.maxDays > 0).forEach(t => {
                         initDoc[t.id] = { totalHours: Math.round(t.maxDays * hpd2 * 100)/100, usedHours: usedDoc[t.id]?.usedHours || 0 };
                     });
@@ -644,55 +688,86 @@ export default {
             }
         };
 
+        // อ่านช่องกรอก "วัน" — คืน null ถ้ามีช่องที่ไม่ใช่ตัวเลข 0 ขึ้นไป / ช่องว่างไม่ใส่ในผลลัพธ์
+        function readQuotaDays(prefix) {
+            const days = {};
+            for (const t of quotaTypes) {
+                const el = document.getElementById(prefix + t.id);
+                if (!el || el.validity?.badInput) return null;
+                if (el.value.trim() === '') continue;
+                const d = Number(el.value);
+                if (!Number.isFinite(d) || d < 0) return null;
+                days[t.id] = d;
+            }
+            return days;
+        }
+
+        window.setQuotaYear = async (y) => {
+            quotaYear = Number(y);
+            if (selectedEmpUid) await selectAdminEmp(selectedEmpUid);
+        };
+
         window.saveQuota = async () => {
             if (!selectedEmpUid) return;
-        
-            // แก้: ใช้ doc และ getDoc จาก scope ของ init โดยตรง
-            // ไม่ import Firestore ใหม่ซ้ำอีกครั้ง
-            const schedSnap = await getDoc(
-                doc(db, 'artifacts', APP_ID, 'public', 'data', 'work_schedules', selectedEmpUid)
-            );
-            const empSched = schedSnap.exists()
-                ? schedSnap.data()
-                : { workStart: '08:00', workEnd: '17:00', breakMinutes: 60 };
-            const hpd = getDayWorkHours(empSched);
-        
-            // อ่าน usedHours เดิมก่อน เพื่อไม่ให้ถูกรีเซ็ต
-            const curBalSnap = await getDoc(
-                doc(db, 'artifacts', APP_ID, 'public', 'data', 'leave_balances', selectedEmpUid)
-            );
-            const curBal = curBalSnap.exists() ? curBalSnap.data() : {};
-
-            // ใช้ dotted path เพื่อ update แค่ totalHours ไม่แตะ usedHours
-            const payload = {};
-            LEAVE_TYPES.filter(t => t.maxDays > 0).forEach(t => {
-                const el = document.getElementById(`quota-${t.id}`);
-                if (!el) return;
-                const inputDays = parseFloat(el.value) || 0;
-                const totalHrs = Math.round(inputDays * hpd * 100) / 100;
-                payload[`${t.id}.totalHours`] = totalHrs;
-                // เขียน usedHours เฉพาะถ้ายังไม่มี field นี้ (พนักงานใหม่)
-                if (curBal[t.id]?.usedHours == null) {
-                    payload[`${t.id}.usedHours`] = 0;
-                }
-            });
-
+            // จำคน/ปี/ตัวเลขไว้ก่อน await — ระหว่างรอ admin อาจกดเลือกคนอื่น
+            const uid = selectedEmpUid, year = quotaYear;
+            const days = readQuotaDays('quota-');
+            if (!days || Object.keys(days).length < quotaTypes.length) {
+                showToast('❌ กรอกสิทธิ์เป็นจำนวนวันให้ครบทุกประเภท (0 = ไม่มีสิทธิ์)', 'error');
+                return;
+            }
             try {
-                const balDocRef = doc(db, 'artifacts', APP_ID, 'public', 'data', 'leave_balances', selectedEmpUid);
-                if (curBalSnap.exists()) {
-                    await updateDoc(balDocRef, payload);
-                } else {
-                    await setDoc(balDocRef, payload);
-                }
-                showToast('✅ บันทึกโควต้าวันลาแล้ว (คำนวณจาก ' + hpd.toFixed(1) + ' ชม./วัน)', 'success');
+                const schedSnap = await getDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'work_schedules', uid));
+                const sched = schedSnap.exists() ? schedSnap.data() : DEFAULT_SCHED;
+                // merge = ใช้ได้ทั้งคนที่มีเอกสารแล้วและพนักงานใหม่ ไม่แตะ usedHours และปีอื่น
+                await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'leave_balances', uid),
+                             yearQuotaDoc(days, sched, year), { merge: true });
+                showToast(`✅ บันทึกโควต้าปี ${year + 543} แล้ว (คำนวณจาก ${getDayWorkHours(sched).toFixed(1)} ชม./วัน)`, 'success');
+                if (selectedEmpUid === uid && quotaYear === year) await selectAdminEmp(uid);
             } catch(e) {
                 showToast('❌ ' + e.message, 'error');
             }
         };
 
+        // ตั้งโควตาให้พนักงานทุกคน (ไม่รวมคนลาออก) ในครั้งเดียว
+        window.saveQuotaAll = async () => {
+            const year = Number(document.getElementById('bulk-quota-year').value);
+            const days = readQuotaDays('bulk-quota-');
+            if (!days) { showToast('❌ จำนวนวันต้องเป็นตัวเลข 0 ขึ้นไป', 'error'); return; }
+            const picked = quotaTypes.filter(t => days[t.id] != null);
+            if (!picked.length) { showToast('กรอกจำนวนวันอย่างน้อย 1 ประเภท', 'error'); return; }
+            const emps = allEmps.filter(e => e.status !== 'resigned');
+            if (!emps.length) { showToast('ไม่พบพนักงาน', 'error'); return; }
+            if (!await lsgConfirm(`ตั้งโควต้าปี ${year + 543} ให้พนักงาน ${emps.length} คน?\n`
+                + picked.map(t => `${t.label} ${days[t.id]} วัน`).join(' · ')
+                + `\nทับค่าที่เคยตั้งรายคนของปีนี้ในประเภทเหล่านี้`)) return;
+
+            const btn = document.getElementById('bulk-quota-btn');
+            if (btn) btn.disabled = true;
+            let done = 0;
+            try {
+                const schedSnap = await getDocs(collection(db, 'artifacts', APP_ID, 'public', 'data', 'work_schedules'));
+                const schedOf = Object.fromEntries(schedSnap.docs.map(d => [d.id, d.data()]));
+                for (let i = 0; i < emps.length; i += 450) {   // batch จำกัด 500 ops
+                    const chunk = emps.slice(i, i + 450);
+                    const b = writeBatch(db);
+                    chunk.forEach(e => b.set(doc(db, 'artifacts', APP_ID, 'public', 'data', 'leave_balances', e.uid),
+                                             yearQuotaDoc(days, schedOf[e.uid] || DEFAULT_SCHED, year), { merge: true }));
+                    await b.commit();
+                    done += chunk.length;
+                }
+                showToast(`✅ ตั้งโควต้าปี ${year + 543} ให้ ${done} คนแล้ว`, 'success');
+                if (selectedEmpUid) await selectAdminEmp(selectedEmpUid);
+            } catch (e) {
+                showToast(`❌ บันทึกได้ ${done}/${emps.length} คน: ${e.message}`, 'error');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        };
+
         return () => {
             unsub();
-            ['filterAdminEmpList','selectAdminEmp','toggleWorkDay','addWorkDayChange','removeWorkDayChange','setWorkDayFrom','saveSchedule','saveQuota','recalcUsedHours','backfillLeaveHours'].forEach(k => delete window[k]);
+            ['filterAdminEmpList','selectAdminEmp','toggleWorkDay','addWorkDayChange','removeWorkDayChange','setWorkDayFrom','saveSchedule','saveQuota','saveQuotaAll','setQuotaYear','recalcUsedHours','backfillLeaveHours'].forEach(k => delete window[k]);
         };
     }
 };

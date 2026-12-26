@@ -163,7 +163,9 @@ service cloud.firestore {
               && quotaOf(after,'vacation')  == quotaOf(before,'vacation')
               && quotaOf(after,'maternity') == quotaOf(before,'maternity')
               && quotaOf(after,'ordain')    == quotaOf(before,'ordain')
-              && quotaOf(after,'military')  == quotaOf(before,'military');
+              && quotaOf(after,'military')  == quotaOf(before,'military')
+              // โควตาแยกปี — พนักงานห้ามแตะทั้งก้อน
+              && after.get('quotaYears', {}) == before.get('quotaYears', {});
         }
         allow read:   if isSelf(uid) || isManager();
         allow create: if isManager();
