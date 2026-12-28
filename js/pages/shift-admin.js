@@ -5,7 +5,7 @@
 //
 // ใช้ showToast / navigateTo ซึ่งยังเป็น global บน window เรียกได้ตรงๆ
 
-import { workDaySetOn } from '../lib/work-days.js?v=20261226b';
+import { workDaySetOn } from '../lib/work-days.js?v=20261228a';
 
 export default {
     title: 'จัดการกะงาน',

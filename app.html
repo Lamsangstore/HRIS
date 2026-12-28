@@ -893,19 +893,22 @@
         // ฟังก์ชันบริสุทธิ์ที่แยกออกไปเป็นไฟล์แล้ว — ทดสอบตรงๆ ได้ที่ tests/
         // หมายเหตุ: import แบบนี้ต้องเสิร์ฟผ่าน http(s) เปิดไฟล์ด้วย file:// จะติด CORS
         // ถ้าจะเปิดดูในเครื่อง ใช้ `npx serve .` แล้วเข้า localhost แทนการดับเบิลคลิกไฟล์
-        import { isPublicHoliday, getHolidayName } from './js/lib/holidays.js?v=20261226b';
-        import { LEAVE_TYPES, getLeaveTypeInfo, colorVariants } from './js/lib/leave-types.js?v=20261226b';
-        import { REVIEW_DIMENSIONS, REVIEW_DEFAULT_CRITERIA } from './js/lib/review-dimensions.js?v=20261226b';
-        import { STATUS_MAP } from './js/lib/status-map.js?v=20261226b';
-        import { distanceMeters } from './js/lib/geo.js?v=20261226b';
+        import { isPublicHoliday, getHolidayName } from './js/lib/holidays.js?v=20261228a';
+        import { LEAVE_TYPES, getLeaveTypeInfo, colorVariants } from './js/lib/leave-types.js?v=20261228a';
+        import { REVIEW_DIMENSIONS, REVIEW_DEFAULT_CRITERIA } from './js/lib/review-dimensions.js?v=20261228a';
+        import { STATUS_MAP } from './js/lib/status-map.js?v=20261228a';
+        import { distanceMeters } from './js/lib/geo.js?v=20261228a';
         import {
             hhmmToMins, getBreakWindow, breakOverlapMins, calcLeaveHours,
             getDayWorkHours, calcAutoOTHours, splitDaysHours,
             hoursToDisplay, balanceToDisplay,
-        } from './js/lib/leave-hours.js?v=20261226b';
-        import { quotaFor, usedHoursByType, usedHoursDoc, leaveHoursNow, leaveYearOf, yearShare } from './js/lib/leave-balance.js?v=20261226b';
-        import { workDaySetOn } from './js/lib/work-days.js?v=20261226b';
-        import { ALLOWANCE_FIELDS } from './js/lib/wht.js?v=20261226b';
+        } from './js/lib/leave-hours.js?v=20261228a';
+        import { quotaFor, usedHoursByType, usedHoursDoc, leaveHoursNow, leaveYearOf, yearShare } from './js/lib/leave-balance.js?v=20261228a';
+        import { workDaySetOn } from './js/lib/work-days.js?v=20261228a';
+        import {
+            isPeriodClosed, otClaimRange, claimedOtDates, editableOtRequest, classifyOtDay,
+        } from './js/lib/ot-days.js?v=20261228a';
+        import { ALLOWANCE_FIELDS } from './js/lib/wht.js?v=20261228a';
 
         // ================================================================
         // GLOBAL THAILAND TIMEZONE HELPERS (UTC+7)
@@ -1190,7 +1193,7 @@
         // ไม่มีอันนี้: เบราว์เซอร์ cache .js ไว้ พอ deploy แล้ว app.html ใหม่ไปเรียก
         // โมดูลเวอร์ชันเก่า → "does not provide an export named ..." แล้วหน้าขาวทั้งแอป
         // ⚠️ ต้อง bump ทุกครั้งที่แก้ไฟล์ใน js/ (tests/guards คอยเช็คว่าตรงกันทุกที่)
-        const ASSET_V = '20261226b';
+        const ASSET_V = '20261228a';
 
         const PAGE_MODULES = {
             'holidays':         () => import('./js/pages/holidays.js?v=' + ASSET_V),
@@ -5117,6 +5120,8 @@ window.isManagerialEmp = isManagerialEmp;
 .ot-badge-holiday { background:#fee2e2; color:#991b1b; }
 .ot-badge-comp    { background:#fef3c7; color:#92400e; }
 .ot-badge-weekend { background:#f1f5f9; color:#64748b; }
+.ot-badge-late    { background:#ffedd5; color:#9a3412; }
+.ot-badge-retro   { background:#e0e7ff; color:#3730a3; }
 .ot-badge-pending { background:#fef3c7; color:#92400e; }
 .ot-badge-approved{ background:#dcfce7; color:#166534; }
 .ot-badge-rejected{ background:#fee2e2; color:#991b1b; }
@@ -5229,8 +5234,10 @@ window.isManagerialEmp = isManagerialEmp;
   <div class="px-4 pb-3 flex flex-wrap gap-1.5">
     <span class="flex items-center gap-1 text-[10px] font-bold text-slate-500"><span class="w-2.5 h-2.5 rounded bg-red-100 border border-red-300 inline-block"></span>วันหยุดนักขัตฤกษ์ ×1.5</span>
     <span class="flex items-center gap-1 text-[10px] font-bold text-slate-500"><span class="w-2.5 h-2.5 rounded bg-amber-50 border border-amber-300 inline-block"></span>วันชดเชย ×1.5</span>
-    <span class="flex items-center gap-1 text-[10px] font-bold text-slate-500"><span class="w-2.5 h-2.5 rounded bg-fuchsia-50 border border-fuchsia-300 inline-block"></span>ไม่มีบันทึก</span>
+    <span class="flex items-center gap-1 text-[10px] font-bold text-slate-500"><span class="w-2.5 h-2.5 rounded bg-fuchsia-50 border border-fuchsia-300 inline-block"></span>ลงเวลาไม่ครบ</span>
+    <span class="flex items-center gap-1 text-[10px] font-bold text-slate-500"><span class="w-2.5 h-2.5 rounded bg-orange-100 border border-orange-300 inline-block"></span>มาสาย</span>
   </div>
+  <p class="px-4 pb-3 text-[11px] text-slate-500">ลืมเบิก? เบิกย้อนหลังได้ 1 เดือน — แสดงเฉพาะวันที่เบิก OT ได้ และวันที่ลงเวลาไม่ครบหรือมาสาย</p>
 
   <!-- Status bar -->
   <div id="ot-claim-status-bar" class="hidden px-4 mb-2"></div>
@@ -5261,7 +5268,7 @@ window.isManagerialEmp = isManagerialEmp;
     </div>
 
     <!-- Commission section -->
-    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+    <div id="ot-comm-section" class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
       <div class="bg-panel-800 px-5 py-4 flex items-center justify-between">
         <div>
           <h3 class="text-sm font-black text-white">Commission</h3>
@@ -5336,25 +5343,35 @@ window.isManagerialEmp = isManagerialEmp;
 
             async init(user, profile, db, APP_ID) {
                 let mySchedule = null, currentPeriod = null;
-                let allDays = [];        // ทุกวันทำงานในงวด { day, inTime, outTime, type }
+                let allDays = [];        // เฉพาะวันที่เบิกได้/มีปัญหา { day, inTime, outTime, type, claimable, ... }
                 let selectedDays = {};  // { 'YYYY-MM-DD': { hours, note } }
                 window._commRows = [];
                 let commRows = window._commRows;
                 let otRequest = null;
                 let unsubHistory = null;
-                let isLocked = false;
                 const THday = ['อา','จ','อ','พ','พฤ','ศ','ส'];
 
                 await (async () => {
                     const { collection, query, orderBy, getDocs, getDoc, doc,
-                            addDoc, updateDoc, onSnapshot, where, limit } =
+                            addDoc, updateDoc, onSnapshot, where } =
                         await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+                    const col   = name => collection(db,'artifacts',APP_ID,'public','data',name);
+                    const mine  = async name => (await getDocs(query(col(name), where('uid','==',user.uid))))
+                        .docs.map(d => ({ id: d.id, ...d.data() }));
 
                     // โหลด schedule
                     const schedSnap = await getDoc(doc(db,'artifacts',APP_ID,'public','data','work_schedules',user.uid));
                     mySchedule = schedSnap.exists() ? schedSnap.data()
                         : { workStart:'08:00', workEnd:'17:00', breakMinutes:60, workDays:[1,2,3,4,5] };
-                    const hpd = getDayWorkHours(mySchedule);
+
+                    // กะรายวัน (ถ้ามี) ทับเวลางานปกติ — เกณฑ์เดียวกับหน้าลงเวลา
+                    const shiftMap = {};
+                    (await getDocs(col('shifts'))).forEach(d => { shiftMap[d.id] = d.data(); });
+                    const shiftTimes = dow => {
+                        const sh = shiftMap[mySchedule.shiftByDay?.[dow]];
+                        return { start: sh?.start || mySchedule.workStart || '08:00',
+                                 end:   sh?.end   || mySchedule.workEnd   || '17:00' };
+                    };
 
                     // โหลด periods
                     const perSnap = await getDocs(query(
@@ -5362,18 +5379,17 @@ window.isManagerialEmp = isManagerialEmp;
                         orderBy('startDate','desc')
                     ));
                     const sel = document.getElementById('ot-period-sel');
-                    perSnap.forEach(d => {
-                        const p = { id: d.id, ...d.data() };
+                    const periodList = perSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    periodList.forEach(p => {
                         const o = document.createElement('option');
-                        o.value = d.id;
-                        o.textContent = `งวด ${p.periodNo}/${p.year}  (${p.startDate} – ${p.endDate})`;
+                        o.value = p.id;
+                        o.textContent = `งวด ${p.periodNo}/${p.year}  (${p.startDate} – ${p.endDate})${isPeriodClosed(p) ? ' · ปิดแล้ว' : ''}`;
                         sel.appendChild(o);
                     });
-                    // auto-load งวดแรก (ล่าสุด)
-                    if (sel.options.length > 1) {
-                        sel.selectedIndex = 1;
-                        // จะถูกเรียกหลัง window.otLoadPeriod ถูก define
-                    }
+                    // เลือกงวดล่าสุดที่ยังยื่นได้ให้เลย (otLoadPeriod ถูกเรียกหลัง define ด้านล่าง)
+                    const openPeriods = periodList.filter(p => !isPeriodClosed(p));
+                    const defPeriod = openPeriods.find(p => p.startDate <= todayTH()) || openPeriods[0] || periodList[0];
+                    if (defPeriod) sel.value = defPeriod.id;
 
                     // ประวัติ — ใช้ getDocs แทน onSnapshot เพื่อหลีกเลี่ยง composite index error
                     async function loadHistory() {
@@ -5407,6 +5423,7 @@ window.isManagerialEmp = isManagerialEmp;
                                             <span><i class="fa-solid fa-clock text-brand-500 mr-1"></i>OT: <b>${(r.otConverted||0).toFixed(2)} ชม.</b></span>
                                             <span><i class="fa-solid fa-coins text-green-500 mr-1"></i>Commission: <b>฿${(r.commTotal||0).toLocaleString()}</b></span>
                                         </div>
+                                        ${(r.rows||[]).length ? `<p class="text-[11px] text-slate-400 mt-1">วันที่เบิก: ${r.rows.map(x => `${Number(x.date.slice(8))}/${Number(x.date.slice(5,7))}`).join(', ')}</p>` : ''}
                                         ${r.managerNote ? `<p class="text-xs text-red-500 mt-1.5 italic bg-red-50 px-2 py-1 rounded-lg">"${r.managerNote}"</p>` : ''}
                                     </div>
                                     <p class="text-[10px] text-slate-400 whitespace-nowrap flex-shrink-0 pt-0.5">${r.createdAt ? new Date(r.createdAt).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit',timeZone:'Asia/Bangkok'}) : ''}</p>
@@ -5433,6 +5450,13 @@ window.isManagerialEmp = isManagerialEmp;
                         document.getElementById('ot-claim-status-bar').classList.add('hidden');
                         document.getElementById('ot-sticky-bar').style.display = 'none';
                         selectedDays = {};
+                        // ยื่นสำเร็จแล้วปุ่มยังค้าง "กำลังส่ง..." — คืนสภาพเพื่อให้ยื่นเพิ่มได้
+                        const subBtn = document.getElementById('ot-submit-btn');
+                        if (subBtn?.dataset._origHtml) {
+                            subBtn.innerHTML = subBtn.dataset._origHtml;
+                            delete subBtn.dataset._origHtml;
+                            subBtn.disabled = false;
+                        }
                         // แสดง loading indicator ในพื้นที่ grid
                         const gridEl = document.getElementById('ot-day-grid');
                         if (gridEl) gridEl.innerHTML = '<div class="text-center py-8 text-slate-400"><i class="fa-solid fa-spinner fa-spin text-2xl"></i></div>';
@@ -5442,26 +5466,45 @@ window.isManagerialEmp = isManagerialEmp;
                         if (!pSnap.exists()) return;
                         currentPeriod = { id: pid, ...pSnap.data() };
 
-                        // ตรวจว่ายื่นแล้ว
-                        const exSnap = await getDocs(query(
-                            collection(db,'artifacts',APP_ID,'public','data','ot_requests'),
-                            where('uid','==',user.uid), where('periodId','==',pid), limit(1)
-                        ));
-                        otRequest = exSnap.empty ? null : { id: exSnap.docs[0].id, ...exSnap.docs[0].data() };
-                        isLocked = otRequest?.status === 'approved' || otRequest?.status === 'pending';
+                        const sb = document.getElementById('ot-claim-status-bar');
+                        const showStatus = (cls, html) => {
+                            sb.className = `mx-4 mb-2 rounded-2xl p-4 text-sm font-bold space-y-1 border ${cls}`;
+                            sb.innerHTML = html;
+                        };
 
-                        // โหลด time_logs — ไม่ใช้ orderBy เพื่อหลีกเลี่ยง composite index
-                        const tSnap = await getDocs(query(
-                            collection(db,'artifacts',APP_ID,'public','data','time_logs'),
-                            where('uid','==',user.uid)
-                        ));
+                        // งวดปิดแล้ว = เงินเดือนคำนวณไปแล้ว ยื่นเข้างวดนี้จะไม่ได้เงิน
+                        if (isPeriodClosed(currentPeriod)) {
+                            otRequest = null; allDays = [];
+                            showStatus('bg-slate-100 text-slate-700 border-slate-200',
+                                '🔒 งวดนี้ปิดแล้ว — ถ้าลืมเบิก OT ให้เลือกงวดที่ยังเปิดอยู่ แล้วเบิกย้อนหลังได้ 1 เดือน');
+                            document.getElementById('ot-history-outside').classList.remove('hidden');
+                            return;
+                        }
+
+                        const [myRequests, myLogs, myLeaves, myTimeReqs] = await Promise.all(
+                            ['ot_requests', 'time_logs', 'leave_requests', 'time_requests'].map(mine));
+
+                        // คำขอที่ส่งไปแล้วแก้ไม่ได้ แต่ยื่นเพิ่มเป็นคำขอใหม่ในงวดเดียวกันได้ (เงินเดือนรวมทุกใบ)
+                        otRequest = editableOtRequest(myRequests, pid);
+                        const submitted = myRequests.filter(r => r.periodId === pid && (r.status === 'pending' || r.status === 'approved'));
+                        const claimed   = claimedOtDates(myRequests);
+                        const pendingTimeDays = new Set(myTimeReqs.filter(r => r.status === 'pending').map(r => r.date));
+                        const approvedLeaves  = myLeaves.filter(l => l.status === 'approved');
+                        const personalHols    = new Set(mySchedule.holidays || []);
+                        const range = otClaimRange(currentPeriod, todayTH(), profile.startDate || '');
+
+                        // แถวที่บันทึกไว้ใน draft/ใบที่ไม่อนุมัติ (ยกเว้นวันที่ไปเบิกในใบอื่นแล้ว)
+                        const savedRows = (otRequest?.rows || []).filter(r => !claimed.has(r.date));
+                        const savedDays = new Set(savedRows.map(r => r.date));
+                        // วันที่บันทึกไว้แล้วต้องยังแสดง แม้จะเลย 1 เดือนระหว่างรอแก้
+                        const firstDay = [range.from, ...savedDays].sort()[0];
+
                         const dayMap = {};
-                        tSnap.forEach(d => {
-                            const t = d.data();
+                        myLogs.forEach(t => {
                             // รองรับทั้ง field: timestamp (ISO) และ localDate (YYYY-MM-DD จาก time_requests approved)
                             const ts  = t.timestamp || '';
                             const day = t.localDate || (ts ? dateToTHStr(new Date(ts)) : '');
-                            if (!day || day < currentPeriod.startDate || day > currentPeriod.endDate) return;
+                            if (!day || day < firstDay || day > range.to) return;
                             if (!dayMap[day]) dayMap[day] = { in:null, out:null };
                             // ใช้ timestamp จริงในการเปรียบเทียบ earliest/latest
                             const tsNorm = ts || (day + 'T00:00:00.000+07:00');
@@ -5486,56 +5529,57 @@ window.isManagerialEmp = isManagerialEmp;
                             }
                         });
 
-                        // สร้าง allDays — ทุกวันทำงาน (workDay) + วันหยุด + ชดเชย ในงวด
-                        // แสดงทุกวัน รวมวันที่ไม่มีบันทึก เพื่อให้พนักงานชี้แจง
+                        // สร้าง allDays — เฉพาะวันที่เบิกได้ และวันที่มีปัญหา (ลงเวลาไม่ครบ/มาสาย)
                         allDays = [];
-                        // ใช้ dateToTHStr (UTC+7) เสมอ ไม่ขึ้นกับ timezone ของ device
-                        const localDateStr = (d) => dateToTHStr(d);
                         const todayStr = todayTH();
-                        // parse startDate/endDate ด้วย parseDateTH (noon +07:00) ป้องกัน DST shift
-                        let cur  = parseDateTH(currentPeriod.startDate);
-                        const endD = parseDateTH(currentPeriod.endDate);
-
-                        while (cur <= endD) {
-                            const ds  = localDateStr(cur);
-                            if (ds > todayStr) { cur.setDate(cur.getDate()+1); continue; }
+                        const hhmm = ts => {
+                            if (!ts) return null;
+                            const d = new Date(ts);   // แปลงเป็นเวลาไทยเอง ไม่ขึ้นกับ timezone ของเครื่อง
+                            return String((d.getUTCHours()+7)%24).padStart(2,'0') + ':' + String(d.getUTCMinutes()).padStart(2,'0');
+                        };
+                        const cur  = parseDateTH(firstDay);
+                        const endD = parseDateTH(range.to);
+                        for (; cur <= endD; cur.setDate(cur.getDate()+1)) {
+                            const ds = dateToTHStr(cur);
+                            if (claimed.has(ds) || (ds < range.from && !savedDays.has(ds))) continue;
                             const dow = cur.getDay();
-                            const isHol     = holSet.has(ds);
-                            const isComp    = compDays.has(ds);
-                            const isWorkDayOfWeek = workDaySetOn(mySchedule, ds).has(dow);
-                            const isWeekend = !isWorkDayOfWeek;
-                            const isWorkDay = isWorkDayOfWeek && !isHol;
-
-                            // แสดงทุกวัน: วันทำงาน + วันหยุดสุดสัปดาห์ + วันหยุดประเพณี + ชดเชย
-                            const rec = dayMap[ds];
-                            const hasClock = !!rec?.in;
                             let type = 'normal';
-                            if (isHol)       type = 'holiday';
-                            else if (isComp) type = 'comp';
-                            else if (isWeekend) type = 'weekend';
+                            if (holSet.has(ds))        type = 'holiday';
+                            else if (compDays.has(ds)) type = 'comp';
+                            else if (!workDaySetOn(mySchedule, ds).has(dow)) type = 'weekend';
 
+                            const inTime = hhmm(dayMap[ds]?.in), outTime = hhmm(dayMap[ds]?.out);
+                            const st = classifyOtDay({
+                                inTime, outTime,
+                                isOff:   type !== 'normal' || personalHols.has(ds),
+                                onLeave: approvedLeaves.some(l => l.startDate <= ds && l.endDate >= ds),
+                                isToday: ds === todayStr,
+                                ...shiftTimes(dow),
+                            });
+                            // วันที่เลือกไว้เดิมและเวลาครบ ต้องยังเลือก/ยกเลิกได้
+                            if (savedDays.has(ds) && inTime && outTime) st.claimable = st.show = true;
+                            if (!st.show) continue;
                             allDays.push({
-                                day: ds, dow,
-                                inTime:  rec?.in  ? (() => { const _d=new Date(rec.in); const h=(_d.getUTCHours()+7)%24; return String(h).padStart(2,'0')+':'+String(_d.getUTCMinutes()).padStart(2,'0'); })() : null,
-                                outTime: rec?.out ? (() => { const _d=new Date(rec.out); const h=(_d.getUTCHours()+7)%24; return String(h).padStart(2,'0')+':'+String(_d.getUTCMinutes()).padStart(2,'0'); })() : null,
-                                hasClock,
-                                type,
-                                isWeekend,
+                                day: ds, dow, inTime, outTime, type,
                                 holName: holName[ds] || '',
+                                retro: ds < currentPeriod.startDate,
+                                timePending: pendingTimeDays.has(ds),
+                                ...st,
                             });
-                            cur.setDate(cur.getDate()+1);
                         }
 
-                        // restore จาก otRequest
-                        if (otRequest?.rows) {
-                            otRequest.rows.forEach(r => {
-                                selectedDays[r.date] = { hours: r.rawHours, note: r.note||'' };
-                            });
-                        }
-                        const loaded = otRequest?.commItems ? otRequest.commItems.map(c=>({...c})) : [];
+                        // restore จาก otRequest — วันที่เวลาไม่ครบต้องชี้แจงก่อน จึงไม่ติ๊กให้
+                        const claimableDays = new Set(allDays.filter(d => d.claimable).map(d => d.day));
+                        savedRows.forEach(r => {
+                            if (claimableDays.has(r.date)) selectedDays[r.date] = { hours: r.rawHours, note: r.note||'' };
+                        });
+                        // ยื่น Commission ของงวดนี้ไปแล้ว ไม่ให้กรอกซ้ำในคำขอเพิ่ม
+                        const commDone = submitted.some(r => (r.commItems||[]).some(c => c.sales > 0));
+                        document.getElementById('ot-comm-section').classList.toggle('hidden', commDone);
+                        const loaded = !commDone && otRequest?.commItems ? otRequest.commItems.map(c=>({...c})) : [];
                         window._commRows.length = 0;
                         // ถ้าไม่มีข้อมูลเดิม ใส่ preset Page 365 ให้เลย
-                        if (loaded.length === 0) {
+                        if (loaded.length === 0 && !commDone) {
                             const defPct = profile.commRate || profile.commission || 0;
                             loaded.push({ desc: 'Page 365', sales: 0, pct: defPct });
                         }
@@ -5547,13 +5591,20 @@ window.isManagerialEmp = isManagerialEmp;
                         document.getElementById('ot-note').value = otRequest?.note || '';
 
                         // status bar
-                        const sb = document.getElementById('ot-claim-status-bar');
-                        if (otRequest) {
-                            const map = { draft:'📝 Draft — ยังไม่ได้ยื่น', pending:'⏳ รออนุมัติจากหัวหน้า', approved:'✅ อนุมัติแล้ว', rejected:'❌ ไม่อนุมัติ' };
-                            const cls = { draft:'bg-slate-100 text-slate-700 border border-slate-200', pending:'bg-amber-50 text-amber-800 border border-amber-200', approved:'bg-green-50 text-green-800 border border-green-200', rejected:'bg-red-50 text-red-800 border border-red-200' };
-                            sb.className = `rounded-2xl p-4 text-sm font-bold flex items-center justify-between gap-4 ${cls[otRequest.status]||cls.draft}`;
-                            sb.innerHTML = `<span>${map[otRequest.status]||otRequest.status}</span>${otRequest.managerNote?`<span class="text-xs font-medium opacity-70">"${otRequest.managerNote}"</span>`:''}`;
-                            sb.classList.remove('hidden');
+                        const esc = t => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+                        const lines = [];
+                        const nPend = submitted.filter(r => r.status === 'pending').length;
+                        const nAppr = submitted.length - nPend;
+                        if (nPend) lines.push(`⏳ รออนุมัติจากหัวหน้า ${nPend} คำขอ`);
+                        if (nAppr) lines.push(`✅ อนุมัติแล้ว ${nAppr} คำขอ`);
+                        if (submitted.length && !otRequest) lines.push('<span class="text-xs font-medium">ถ้าลืมเบิกวันไหน เลือกวันแล้วยื่นเพิ่มได้</span>');
+                        if (otRequest) lines.push(otRequest.status === 'rejected' ? '❌ ไม่อนุมัติ — แก้ไขแล้วยื่นใหม่ได้' : '📝 Draft — ยังไม่ได้ยื่น');
+                        if (otRequest?.managerNote) lines.push(`<span class="text-xs font-medium opacity-70">"${esc(otRequest.managerNote)}"</span>`);
+                        if (lines.length) {
+                            showStatus(otRequest?.status === 'rejected' ? 'bg-red-50 text-red-800 border-red-200'
+                                : otRequest ? 'bg-slate-100 text-slate-700 border-slate-200'
+                                : nPend ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-green-50 text-green-800 border-green-200', lines.map(l => `<div>${l}</div>`).join(''));
                         } else sb.classList.add('hidden');
 
                         document.getElementById('ot-table-wrap').classList.remove('hidden');
@@ -5574,8 +5625,7 @@ window.isManagerialEmp = isManagerialEmp;
                     window.otOpenExplain = (dayStr) => {
                         explainTargetDay = dayStr;
                         const d = allDays.find(x => x.day === dayStr);
-                        const ws = mySchedule.workStart || '08:00';
-                        const we = mySchedule.workEnd   || '17:00';
+                        const { start: ws, end: we } = shiftTimes(d.dow);
                         const dateObj = new Date(dayStr + 'T12:00:00+07:00');
                         const dayLabel = dateObj.toLocaleDateString('th-TH', { weekday:'long', year:'numeric', month:'long', day:'numeric', timeZone:'Asia/Bangkok' });
                         document.getElementById('ot-exp-date-label').textContent = dayLabel;
@@ -5627,20 +5677,18 @@ window.isManagerialEmp = isManagerialEmp;
                         const wrap = document.getElementById('ot-day-grid');
                         if (!wrap) return;
                         if (!allDays.length) {
-                            wrap.innerHTML = '<div class="text-center py-10 text-slate-400">ไม่พบวันทำงานในงวดนี้</div>';
+                            wrap.innerHTML = '<div class="text-center py-10 text-slate-400">ไม่มีวันที่เบิก OT ได้ และไม่มีวันที่ลงเวลามีปัญหา</div>';
                             updateTotals();
                             return;
                         }
-                        const hpd = getDayWorkHours(mySchedule);
                         // Remember which cards were expanded before re-render
                         const expanded = new Set(
                             [...document.querySelectorAll('.ot-card.expanded')].map(el => el.dataset.day)
                         );
                         wrap.innerHTML = allDays.map((d, i) => {
                             const sel      = !!selectedDays[d.day];
-                            const noRecord = !d.hasClock;
                             const isAutoOT = d.type === 'holiday' || d.type === 'comp' || d.type === 'weekend';
-                            const canOT    = !isLocked && d.hasClock;
+                            const canOT    = d.claimable;
                             const entry    = selectedDays[d.day] || { hours: 0, note: '' };
                             const mult     = isAutoOT ? 1.5 : 1.0;
                             const hrs      = isAutoOT
@@ -5651,11 +5699,11 @@ window.isManagerialEmp = isManagerialEmp;
                             // Card class
                             let cardClass = 'ot-card';
                             if (sel)                                      cardClass += ' sel';
-                            else if (noRecord && d.type === 'normal')     cardClass += ' missing';
+                            else if (d.incomplete)                        cardClass += ' missing';
                             else if (d.type === 'holiday')                cardClass += ' holiday';
                             else if (d.type === 'comp')                   cardClass += ' comp';
                             else if (d.type === 'weekend')                cardClass += ' weekend';
-                            if (expanded.has(d.day) || sel)               cardClass += ' expanded';
+                            if (expanded.has(d.day) || sel || d.incomplete) cardClass += ' expanded';
 
                             // Day label badges
                             const dayTypeBadge = d.type === 'holiday'
@@ -5676,12 +5724,12 @@ window.isManagerialEmp = isManagerialEmp;
 
                             // Status badge
                             let statusBadge = '';
-                            const isOffDay = d.type === 'holiday' || d.type === 'weekend' || d.type === 'comp';
-                            if (noRecord && !isOffDay) {
-                                statusBadge = `<span class="ot-badge ot-badge-missing">ไม่มีบันทึก</span>`;
-                            } else if (d.hasClock) {
-                                statusBadge = `<span class="ot-badge ot-badge-ok"><i class="fa-solid fa-check mr-1"></i>บันทึกแล้ว</span>`;
-                            }
+                            if (d.retro)      statusBadge += `<span class="ot-badge ot-badge-retro">ย้อนหลัง</span>`;
+                            if (d.incomplete) statusBadge += `<span class="ot-badge ot-badge-missing">${d.inTime ? 'ไม่ได้ลงเวลาออก' : d.outTime ? 'ไม่ได้ลงเวลาเข้า' : 'ไม่มีบันทึก'}</span>`;
+                            if (d.late)       statusBadge += `<span class="ot-badge ot-badge-late">มาสาย</span>`;
+                            if (d.claimable)  statusBadge += `<span class="ot-badge ot-badge-ok"><i class="fa-solid fa-check mr-1"></i>เบิกได้</span>`;
+                            if (d.overMins)   statusBadge += `<span class="text-[10px] font-bold text-slate-400">นอกเวลางาน ${Math.floor(d.overMins/60)}:${String(d.overMins%60).padStart(2,'0')} ชม.</span>`;
+                            if (d.timePending) statusBadge += `<span class="ot-badge ot-badge-pending">รออนุมัติเวลา</span>`;
 
                             // Checkbox area
                             const checkHtml = canOT
@@ -5719,7 +5767,7 @@ window.isManagerialEmp = isManagerialEmp;
                                 class="ot-input-sm">`;
 
                             // Explain button
-                            const explainBtn = (noRecord && d.type === 'normal')
+                            const explainBtn = ((d.incomplete || d.late) && !d.timePending)
                                 ? `<button onclick="event.stopPropagation();otOpenExplain('${d.day}')"
                                     class="w-full mt-2 py-2 bg-fuchsia-500 hover:bg-fuchsia-600 text-white font-black rounded-xl text-xs transition-all">
                                     <i class="fa-solid fa-pen-to-square mr-1"></i>ชี้แจงเวลา
@@ -5805,9 +5853,8 @@ window.isManagerialEmp = isManagerialEmp;
                     }
 
                     window.otToggleDay = (i) => {
-                        if (isLocked) return;
                         const d = allDays[i];
-                        if (!d.hasClock) return;
+                        if (!d?.claimable) return;
                         if (selectedDays[d.day]) {
                             delete selectedDays[d.day];
                         } else {
@@ -5884,16 +5931,14 @@ window.isManagerialEmp = isManagerialEmp;
                             return `<div class="comm-row-card">
                                 <div class="flex items-center gap-2 mb-2">
                                     <input type="text" value="${r.desc||''}" placeholder="ชื่อรายการ เช่น Page365..."
-                                        ${isLocked?'disabled':''}
                                         onchange="_commRows[${i}].desc=this.value"
                                         class="ot-input-sm flex-1">
-                                    ${!isLocked?`<button onclick="_commRows.splice(${i},1);renderCommUI_();otCalcComm()" class="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-red-400 hover:bg-red-50 rounded-lg transition-colors flex-shrink-0"><i class="fa-solid fa-times"></i></button>`:''}
+                                    <button onclick="_commRows.splice(${i},1);renderCommUI_();otCalcComm()" class="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-red-400 hover:bg-red-50 rounded-lg transition-colors flex-shrink-0"><i class="fa-solid fa-times"></i></button>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <div class="flex-1">
                                         <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">ยอดขาย (฿)</p>
                                         <input type="number" value="${r.sales||''}" min="0" placeholder="0"
-                                            ${isLocked?'disabled':''}
                                             oninput="_commRows[${i}].sales=Number(this.value)||0;otCalcComm()"
                                             class="ot-input-sm text-right">
                                     </div>
@@ -5962,7 +6007,7 @@ window.isManagerialEmp = isManagerialEmp;
                                      breakMinutes: mySchedule.breakMinutes ?? 60,
                                      rawHours: raw,
                                      otConv: raw * mult,
-                                     type:d.type, mult, note:e.note||'' };
+                                     type:d.type, mult, retro:d.retro, note:e.note||'' };
                         });
                         const otConverted = rows.reduce((s,r) => s + r.otConv, 0);
                         const defaultMin  = profile.commMin || 0;
@@ -6010,7 +6055,6 @@ window.isManagerialEmp = isManagerialEmp;
                         // กันกดซ้ำ (สำคัญมากบนมือถือ — โดยเฉพาะ LINE in-app browser)
                         if (btn && btn.disabled) return;
 
-                        if (isLocked) { showToast('⚠️ ยื่นแล้วหรืออนุมัติแล้ว แก้ไขไม่ได้','error'); return; }
                         const selCount = Object.keys(selectedDays).length;
                         const commTotal = commRows.reduce((s,r) => s + (r.sales||0), 0);
                         if (selCount === 0 && commTotal === 0) { showToast('⚠️ กรุณาเลือกวัน OT หรือกรอก Commission','error'); return; }
@@ -6032,8 +6076,19 @@ window.isManagerialEmp = isManagerialEmp;
                         }
 
                         try {
-                            const { addDoc, updateDoc, doc, collection, query, getDocs, where } =
-                                await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+                            // เช็คกับข้อมูลล่าสุดก่อนส่ง — อาจเปิดค้างไว้หลายเครื่อง/หลายงวด หรืองวดเพิ่งถูกปิด
+                            const [latest, perNow] = await Promise.all([
+                                mine('ot_requests'),
+                                getDoc(doc(db,'artifacts',APP_ID,'public','data','payroll_periods',currentPeriod.id)),
+                            ]);
+                            const claimedNow = claimedOtDates(latest);
+                            const dup = Object.keys(selectedDays).filter(d => claimedNow.has(d)).sort();
+                            const cur = otRequest && latest.find(r => r.id === otRequest.id);
+                            const problem = !perNow.exists() || isPeriodClosed(perNow.data()) ? 'งวดนี้ปิดแล้ว กรุณาเลือกงวดที่ยังเปิดอยู่'
+                                : dup.length ? `วันที่ ${dup.map(d => `${Number(d.slice(8))}/${Number(d.slice(5,7))}`).join(', ')} เบิกไปแล้ว`
+                                : cur && (cur.status === 'pending' || cur.status === 'approved') ? 'คำขอนี้ยื่นไปแล้ว'
+                                : '';
+                            if (problem) { showToast('⚠️ ' + problem, 'error'); otLoadPeriod(); return; }
                             const payload = await buildPayload('pending');
                             if (otRequest?.id) {
                                 await updateDoc(doc(db,'artifacts',APP_ID,'public','data','ot_requests',otRequest.id), payload);
@@ -6151,7 +6206,7 @@ window.isManagerialEmp = isManagerialEmp;
                                     ? `${dayNames[dateObj.getDay()]} ${rdd}/${rmm}/${ry}`
                                     : (row.date||'-');
                                 return `<tr class="border-b border-slate-50 text-xs">
-                                    <td class="px-3 py-2 font-medium whitespace-nowrap">${fmtDate}</td>
+                                    <td class="px-3 py-2 font-medium whitespace-nowrap">${fmtDate}${row.retro ? ' <span class="bg-indigo-50 text-indigo-700 text-[9px] font-black px-1.5 py-0.5 rounded-lg">ย้อนหลัง</span>' : ''}</td>
                                     <td class="px-3 py-2 text-center">${row.inTime||'-'}</td>
                                     <td class="px-3 py-2 text-center">${row.outTime||'-'}</td>
                                     <td class="px-3 py-2 text-center font-bold">${(row.rawHours||0).toFixed(2)}</td>
