@@ -5571,7 +5571,14 @@ window.isManagerialEmp = isManagerialEmp;
                         // restore จาก otRequest — วันที่เวลาไม่ครบต้องชี้แจงก่อน จึงไม่ติ๊กให้
                         const claimableDays = new Set(allDays.filter(d => d.claimable).map(d => d.day));
                         savedRows.forEach(r => {
-                            if (claimableDays.has(r.date)) selectedDays[r.date] = { hours: r.rawHours, note: r.note||'' };
+                            if (!claimableDays.has(r.date)) return;
+                            const entry = selectedDays[r.date] = { hours: r.rawHours, note: r.note||'' };
+                            // วันหยุด: ชั่วโมงที่บันทึกไว้ต่างจากค่าอัตโนมัติของเวลาในแถวนั้น = พนักงานแก้เอง ต้องคงไว้
+                            // (เทียบกับเวลาที่บันทึกไว้ ไม่ใช่เวลาล่าสุด — แก้เวลาทีหลังแล้วค่าอัตโนมัติยังคำนวณใหม่ได้)
+                            if (r.type !== 'normal' && r.rawHours !== calcAutoOTHours(r.inTime, r.outTime,
+                                    { ...mySchedule, breakMinutes: r.breakMinutes ?? mySchedule.breakMinutes })) {
+                                entry.hoursOverride = r.rawHours;
+                            }
                         });
                         // ยื่น Commission ของงวดนี้ไปแล้ว ไม่ให้กรอกซ้ำในคำขอเพิ่ม
                         const commDone = submitted.some(r => (r.commItems||[]).some(c => c.sales > 0));
@@ -5746,7 +5753,7 @@ window.isManagerialEmp = isManagerialEmp;
                                 ? `<div class="flex items-center gap-2">
                                     <input type="number" min="0.5" max="24" step="0.5"
                                         value="${displayHrs}"
-                                        oninput="otUpdateAutoHours('${d.day}',Number(this.value),${autoHrs})"
+                                        onchange="otUpdateAutoHours('${d.day}',Number(this.value),${autoHrs})"
                                         class="ot-input-sm w-20 text-center ${isOverridden?'border-amber-400 bg-amber-50':''}"
                                         onclick="event.stopPropagation()">
                                     ${isOverridden
