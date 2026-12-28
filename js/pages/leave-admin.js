@@ -5,10 +5,10 @@
 //
 // ประเภทลา + ตัวคำนวณชั่วโมง import จาก module / ที่เหลือเป็น global บน window
 
-import { LEAVE_TYPES, colorVariants } from '../lib/leave-types.js?v=20261226b';
-import { requestHours, getDayWorkHours, balanceToDisplay, hhmmToMins } from '../lib/leave-hours.js?v=20261226b';
-import { QUOTA_TYPES, usedHoursByType, usedHoursDoc, rescaleQuotaDoc, quotaHoursOf, yearQuotaDoc } from '../lib/leave-balance.js?v=20261226b';
-import { workDaysOn, workDaysHistoryOf, normalizeWorkDaysHistory } from '../lib/work-days.js?v=20261226b';
+import { LEAVE_TYPES, colorVariants } from '../lib/leave-types.js?v=20261228a';
+import { requestHours, getDayWorkHours, balanceToDisplay, hhmmToMins } from '../lib/leave-hours.js?v=20261228a';
+import { QUOTA_TYPES, usedHoursByType, usedHoursDoc, rescaleQuotaDoc, quotaHoursOf, yearQuotaDoc } from '../lib/leave-balance.js?v=20261228a';
+import { workDaysOn, workDaysHistoryOf, normalizeWorkDaysHistory } from '../lib/work-days.js?v=20261228a';
 
 export default {
     title: 'ตั้งค่าการลา',
