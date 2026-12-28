@@ -97,8 +97,20 @@ check('ยื่นเพิ่มเป็นใบใหม่ในงวด�
 check('วันที่ยื่นแล้วหายจากรายการ', cards().map(c => c.slice(0, 5)), ['11-13', '11-16', '11-21']);
 check('ปุ่มยื่นกลับมากดได้', $('ot-submit-btn').disabled, false);
 
-// อีกเครื่องยื่นวันเดียวกันไปก่อน
+// ชั่วโมงวันหยุด (09:00–15:00 = อัตโนมัติ 5 ชม.) ที่แก้เองต้องไม่หายหลังบันทึก Draft
+const satHours = () => document.querySelector('.ot-card[data-day="2026-11-21"] input[type=number]')?.value;
 pick('2026-11-21');
+check('วันหยุดคำนวณชั่วโมงให้', satHours(), '5');
+otUpdateAutoHours('2026-11-21', 3.5, 5);
+await otSaveDraft(); await tick();
+check('บันทึก Draft แล้วชั่วโมงที่แก้เองยังอยู่', [satHours(), $('ot-conv-total').textContent], ['3.5', '5.25 ชม.']);
+otResetAutoHours('2026-11-21');
+await otSaveDraft(); await tick();
+clock('2026-11-21', '09:00', '17:00');
+await otLoadPeriod();
+check('ไม่ได้แก้เอง → เวลาเปลี่ยนแล้วคำนวณใหม่', satHours(), '7');
+
+// อีกเครื่องยื่นวันเดียวกันไปก่อน
 __DB.ot_requests.other = { uid, periodId: 'dec', status: 'pending', rows: [{ date: '2026-11-21' }] };
 const before = Object.keys(__DB.ot_requests).length;
 await otSubmit(); await tick();
